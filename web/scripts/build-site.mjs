@@ -6,7 +6,9 @@ const source = new URL('../../geostart-mockup-v6/', import.meta.url);
 const output = join(await realpath(new URL('../', import.meta.url)), 'dist');
 
 await access(new URL('index.html', source));
-const previousBuild = await lstat(output, { throwIfNoEntry: false });
+const previousBuild = await lstat(output).catch((error) => {
+  if (error.code !== 'ENOENT') throw error;
+});
 if (previousBuild && !previousBuild.isDirectory()) {
   throw new Error('web/dist must be a directory inside web');
 }
