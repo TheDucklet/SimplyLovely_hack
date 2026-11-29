@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ru" data-type="software" data-radius="sharp" data-buttons="tonal" data-motion>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <meta name="theme-color" content="#f5f7fa">
+  <meta name="description" content="Карта оценки прибыли, выручки и окупаемости бизнеса по адресу в Москве и Туле.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="ГеоСтарт · Карта для бизнеса">
+  <meta property="og:description" content="Сравните прогноз выручки и срок окупаемости для выбранной локации.">
+  <meta name="twitter:card" content="summary">
+  <title>ГеоСтарт · Карта для бизнеса</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="type/fonts.css">
+  <link rel="stylesheet" href="motion.css">
+  <link rel="stylesheet" href="assets/moments/cursor-spotlight/moment.css">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="report.css">
+  <link rel="stylesheet" href="atlas.css">
+  <link rel="stylesheet" href="selectors.css">
+  <link rel="stylesheet" href="mobile.css">
+  <script>document.documentElement.classList.add('m-enter'); setTimeout(() => document.documentElement.classList.add('m-enter-done'), 700);</script>
+  <script src="preview-motion.js" defer></script>
+  <script src="catalog.js" defer></script>
+  <script src="selectors.js" defer></script>
+  <script src="report-data.js" defer></script>
+  <script src="report.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body class="product app-frame">
+    <header class="nav topbar">
+      <a class="skip" href="#map">К карте</a>
+      <div class="toolbar wrap">
+        <a class="brand" href="index.html" aria-label="ГеоСтарт, главная">
+          <img src="favicon.svg" width="40" height="40" alt="">
+          <span>ГеоСтарт</span>
+        </a>
+        <button class="icon-button menu-button" id="menu-button" type="button" aria-label="Меню" aria-expanded="false" aria-controls="navigation" data-press>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg>
+        </button>
+        <div class="filters" aria-label="Параметры карты">
+          <div class="picker" data-picker="cities">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 4-7 9-7 9s-7-5-7-9a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/></svg>
+            <span class="sr-only">Город</span>
+            <select id="city" aria-label="Город" hidden></select>
+            <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </div>
+          <div class="picker" data-picker="niches">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16M5 11v8h14v-8M3 10l2-5h14l2 5M9 19v-4h6v4"/></svg>
+            <span class="sr-only">Ниша бизнеса</span>
+            <select id="niche" aria-label="Ниша бизнеса" hidden></select>
+            <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </div>
+        </div>
+        <form class="search" id="search-form" autocomplete="off">
+          <button class="search-button" type="submit" aria-label="Найти адрес" data-press>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="5.8"/><path d="m15 15 4 4"/></svg>
+          </button>
+          <label class="sr-only" for="address">Улица и номер дома</label>
+          <input id="address" type="search" placeholder="Найти адрес" aria-controls="suggestions" aria-expanded="false" aria-autocomplete="list" role="combobox">
+          <kbd class="shortcut" aria-hidden="true">/</kbd>
+          <div class="suggestions" id="suggestions" role="listbox" aria-label="Адреса" hidden></div>
+        </form>
+        <div class="switch" role="group" aria-label="Показатель на карте">
+          <button type="button" aria-pressed="true" data-metric="profit" data-press>Прибыль</button>
+          <button type="button" aria-pressed="false" data-metric="revenue" data-press>Выручка</button>
+          <button type="button" aria-pressed="false" data-metric="payback" data-press>Окупаемость</button>
+        </div>
+        <nav class="popover" id="navigation" aria-label="Меню ГеоСтарта" hidden>
+          <button type="button" data-dialog="method">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 11v5m0-8h.01"/></svg>
+            Как считается оценка <span aria-hidden="true">↗</span>
+          </button>
+          <button type="button" data-dialog="sources">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 2 3 3 7 3s7-1 7-3V6M5 12c0 2 3 3 7 3s7-1 7-3"/></svg>
+            Источники данных <span aria-hidden="true">↗</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main id="map" aria-label="Карта прогноза">
+      <section class="hero" data-enter>
+      <div class="wrap map-frame" data-visual data-enter-media>
+      <div class="map-area">
+      <h1 class="sr-only">Карта оценки места для бизнеса</h1>
+      <div id="map-stage" class="map-stage" data-moment="cursor-spotlight" tabindex="0" role="region" aria-label="Карта участков. Перемещение стрелками, выбор центрального участка клавишей Enter.">
+        <canvas id="map-canvas" aria-hidden="true"></canvas>
+        <img id="map-still" class="map-still" src="moscow.webp" width="1792" height="1120" alt="" aria-hidden="true">
+      </div>
+      <output id="map-value" class="map-value" aria-hidden="true" hidden></output>
+      <p id="map-loading" class="map-loading" role="status">Загружаем карту…</p>
+      <button class="competitors" type="button" id="competitor-toggle" aria-pressed="false" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9c0 4-6 9-6 9s-6-5-6-9a6 6 0 1 1 12 0Z"/><circle cx="12" cy="9" r="1.8"/></svg><span>Конкуренты</span></button>
+      <div class="legend" aria-label="Легенда карты">
+        <div class="legend-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 8 4-8 4-8-4Zm-8 8 8 4 8-4M4 16l8 4 8-4"/></svg><p id="legend-title">Прибыль в месяц</p></div>
+        <div class="legend-scale" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="legend-labels"><span id="legend-low">0 ₽</span><span id="legend-mid"></span><span id="legend-high"></span></div>
+        <div class="legend-extra" id="legend-extra"><i aria-hidden="true"></i><span id="legend-extra-text">Убыток</span></div>
+      </div>
+      <div class="map-tools" role="group" aria-label="Масштаб карты">
+        <button type="button" id="zoom-in" aria-label="Приблизить карту" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
+        <button type="button" id="zoom-out" aria-label="Отдалить карту" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+        <button type="button" id="recenter" aria-label="Вернуться к центру города" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/><circle cx="12" cy="12" r="1"/></svg></button>
+      </div>
+      </div>
+      <aside class="report" id="report" aria-labelledby="report-title" hidden>
+        <div class="report-head">
+          <div><span class="report-kind">Отчёт по адресу</span><h2 id="report-title" tabindex="-1"></h2><p id="report-place" class="report-place"></p><p id="report-address-note" class="report-address-note" hidden></p></div>
+          <button class="icon-button" type="button" id="report-close" aria-label="Закрыть отчёт" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
+        </div>
+        <div class="report-nav" role="group" aria-label="Раздел отчёта">
+          <button type="button" id="tab-summary" data-report-tab="summary" aria-controls="summary-pane" aria-pressed="true">Сводка</button>
+          <button type="button" id="tab-forecast" data-report-tab="forecast" aria-controls="forecast-pane" aria-pressed="false">Прогноз</button>
+          <button type="button" id="tab-finance" data-report-tab="finance" aria-controls="finance-pane" aria-pressed="false">Финмодель</button>
+          <button type="button" id="tab-factors" data-report-tab="factors" aria-controls="factors-pane" aria-pressed="false">Факторы</button>
+          <button type="button" id="tab-competition" data-report-tab="competition" aria-controls="competition-pane" aria-pressed="false">Конкуренты</button>
+          <button type="button" id="tab-sources" data-report-tab="sources" aria-controls="sources-pane" aria-pressed="false">Источники</button>
+        </div>
+        <div class="report-body" id="report-body">
+          <section id="summary-pane" aria-labelledby="tab-summary">
+            <div class="revenue-tile">
+              <div class="revenue-top"><span>Выручка в месяц</span><span class="risk" id="report-risk"></span></div>
+              <strong id="report-revenue"></strong>
+              <div id="revenue-range" class="revenue-range"><div class="range-track" aria-hidden="true"><i></i></div><div class="range-labels"><span id="revenue-low"></span><span id="revenue-high"></span></div></div>
+            </div>
+            <div class="results-quick" id="results-quick">
+              <div><span>Прибыль в месяц</span><strong id="report-profit"></strong></div>
+              <div><span>Окупаемость</span><strong id="report-payback"></strong></div>
+            </div>
+            <p class="report-note" id="limited-note" hidden>Расчёт по центру ячейки карты.</p>
+          </section>
+          <section id="forecast-pane" aria-labelledby="tab-forecast" hidden>
+            <h3>Прогноз выручки в месяц</h3>
+            <ul class="forecast-chart" aria-label="Перцентили выручки">
+              <li data-percentile="p10"><div><span><b>P10</b> Нижняя оценка</span><strong></strong></div><i aria-hidden="true"></i></li>
+              <li data-percentile="p50"><div><span><b>P50</b> Медиана</span><strong></strong></div><i aria-hidden="true"></i></li>
+              <li data-percentile="p90"><div><span><b>P90</b> Верхняя оценка</span><strong></strong></div><i aria-hidden="true"></i></li>
+            </ul>
+            <p class="report-note">Диапазон от P10 до P90 охватывает центральные 80% прогнозных значений.</p>
+          </section>
+          <section id="finance-pane" aria-labelledby="tab-finance" hidden>
+            <h3>Параметры помещения</h3>
+            <form id="finance-form">
+              <div class="finance-fields"><label>Площадь, м²<input id="area" type="number" min="0.01" max="100000" step="any" placeholder="По модели"></label><label>Аренда, ₽/м² в месяц<input id="rent" type="number" min="0.01" max="10000000" step="any" placeholder="По модели"></label></div>
+              <button class="outline-action" type="submit" data-press>Пересчитать аренду</button>
+            </form>
+            <p class="report-note" id="finance-status" role="status"></p>
+            <section class="report-section"><h3>Расходы в месяц</h3><table class="detail-table"><tbody id="cost-list"></tbody><tfoot><tr><th scope="row">Итого</th><td id="total-cost"></td></tr></tfoot></table></section>
+            <section class="report-section"><h3>Прибыль и окупаемость</h3><table class="detail-table"><tbody id="finance-list"></tbody></table></section>
+          </section>
+          <section id="factors-pane" aria-labelledby="tab-factors" hidden>
+            <h3 id="factor-heading">Что влияет на выручку</h3>
+            <ul class="detail-list" id="factor-list"></ul>
+          </section>
+          <section id="competition-pane" aria-labelledby="tab-competition" hidden>
+            <div class="competition-heading"><h3>Конкуренты в радиусе 500 м</h3><strong id="competitor-count"></strong></div>
+            <p class="report-note competition-note" id="competition-reference"></p>
+            <p class="report-note" id="competition-status" role="status"></p>
+            <ul class="detail-list competitor-list" id="competitor-list"></ul>
+          </section>
+          <section id="sources-pane" aria-labelledby="tab-sources" hidden>
+            <h3>Данные и допущения</h3>
+            <ul class="detail-list source-list" id="assumption-list"></ul>
+          </section>
+          <section id="compare-pane" aria-labelledby="compare-title" hidden>
+            <h3 id="compare-title">Сравнение адресов</h3>
+            <div class="compare-stops"><div><span>Адрес 1</span><strong id="compare-first"></strong></div><div><span>Адрес 2</span><strong id="compare-second">Выбери точку</strong></div></div>
+            <p class="report-note" id="compare-note">Выбери второй адрес на карте или через поиск.</p>
+            <table class="detail-table compare-table" id="compare-result" hidden><thead><tr><th scope="col">Показатель</th><th scope="col">Адрес 1</th><th scope="col">Адрес 2</th></tr></thead><tbody id="compare-list"></tbody></table>
+            <div class="compare-exports" id="compare-exports" hidden><button type="button" class="outline-action" id="export-first">PDF адреса 1</button><button type="button" class="outline-action" id="export-second">PDF адреса 2</button></div>
+          </section>
+        </div>
+        <div class="report-actions">
+          <button class="outline-action" id="compare-action" type="button" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14M4 9l4-4 4 4m0 6 4 4 4-4"/></svg><span id="compare-action-label">Сравнить адреса</span></button>
+          <button class="solid-action" id="download-action" type="button" aria-label="Скачать черновик бизнес-плана в PDF" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4-4 4 4 4-4M5 16v4h14v-4"/></svg><span>Скачать черновик</span><small>PDF</small></button>
+          <p class="sr-only" id="report-action-status" role="status"></p>
+        </div>
+      </aside>
+      </div>
+      </section>
+    </main>
+
+    <footer class="footer wrap">
+      <div class="sources-line">
+        <button class="quiet-link" type="button" data-dialog="sources">Источники данных</button>
+        <span class="separator" aria-hidden="true"></span>
+        <div class="attribution-links">
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
+          <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a>
+          <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a>
+          <a href="https://data.mos.ru/" target="_blank" rel="noreferrer">data.mos.ru</a>
+        </div>
+      </div>
+      <div class="contact-line">
+        <button type="button" class="quiet-link" data-dialog="contacts"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="2"/><path d="m5 7 7 6 7-6"/></svg>Почта</button>
+        <button type="button" class="quiet-link" data-dialog="contacts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h3l1.5 4-2 2a11 11 0 0 0 4.5 4.5l2-2 4 1.5v3a3 3 0 0 1-3 3A15 15 0 0 1 4 7a3 3 0 0 1 3-3Z"/></svg>Телефон</button>
+      </div>
+    </footer>
+  <dialog id="info" aria-labelledby="info-title">
+    <div class="dialog-head"><h2 id="info-title"></h2><form method="dialog"><button class="icon-button" type="submit" aria-label="Закрыть окно" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button></form></div>
+    <div id="info-body"></div>
+  </dialog>
+  <template id="method"><p>ГеоСтарт оценивает выручку по спросу и конкуренции рядом с адресом. Прогноз прибыли учитывает выручку и расходы. Срок окупаемости зависит от стартовых вложений и прибыли.</p><p>На слое «Прибыль» нулевая точка шкалы красная. Самая прибыльная ячейка выбранного города и ниши зелёная. Убыточные ячейки обозначены отдельно в легенде.</p></template>
+  <template id="sources"><ul><li><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> – здания, адреса и транспорт.</li><li><a href="https://data.mos.ru/" target="_blank" rel="noreferrer">data.mos.ru</a> – открытые данные о заведениях Москвы.</li><li><a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> и <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a> – подложка карты.</li></ul></template>
+  <template id="contacts"><p>Почта и телефон команды будут добавлены после согласования.</p></template>
+</body>
+</html>
