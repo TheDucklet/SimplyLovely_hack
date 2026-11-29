@@ -6,15 +6,9 @@
   "engines": {
     "node": ">=20.19.0"
   },
-  "overrides": {
-    "@mapbox/jsonlint-lines-primitives": "2.0.2",
-    "fast-xml-parser": "^5.12.1",
-    "fflate": "^0.8.2",
-    "image-size": "^2.0.2"
-  },
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "build": "tsc -b && vite build",
+    "dev": "vite ../geostart-mockup-v6 --config vite.config.ts --host 127.0.0.1",
+    "build": "node scripts/build-site.mjs",
     "build:widget": "tsc -b && vite build --config widget/vite.config.ts",
     "lint": "eslint . && prettier --check . && npm test",
     "test": "node --test",
@@ -22,20 +16,12 @@
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
-    "@deck.gl/core": "^9.1.0",
-    "@deck.gl/geo-layers": "^9.1.0",
-    "@deck.gl/layers": "^9.1.0",
-    "@deck.gl/mapbox": "^9.1.0",
-    "h3-js": "^4.2.1",
-    "maplibre-gl": "^6.14.0",
-    "pdfmake": "^0.3.11",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.28.0",
     "@playwright/test": "1.65.1",
-    "@types/pdfmake": "^0.3.3",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.7.0",

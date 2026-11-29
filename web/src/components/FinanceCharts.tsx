@@ -1,6 +1,5 @@
-import type { CashBand, SensitivityReport } from '../api/economicsTypes';
-import { decimal, months, rubles } from '../format';
-import { mockSensitivity } from '../api/economics';
+import type { CashBand } from '../api/economicsTypes';
+import { months, rubles } from '../format';
 
 const CHART_WIDTH = 320;
 const CHART_HEIGHT = 156;
@@ -102,84 +101,5 @@ export function CashFlow({ band, payback }: { band: CashBand[]; payback: number 
         </div>
       </details>
     </figure>
-  );
-}
-
-export function Sensitivity({ data }: { data: SensitivityReport }) {
-  const base = data.base.profit_steady_month_p50;
-  const rows = data.factors.map((f) => ({
-    ...f,
-    lower: f.low.profit_steady_month_p50 - base,
-    upper: f.high.profit_steady_month_p50 - base,
-  }));
-  const limit = Math.max(1, ...rows.flatMap((row) => [Math.abs(row.lower), Math.abs(row.upper)]));
-  return (
-    <section className="sensitivity">
-      <h4>Чувствительность прибыли</h4>
-      {mockSensitivity && (
-        <p className="finance-demo">
-          Демонстрационный пример. Числа в диаграмме и стресс-сценариях условные.
-        </p>
-      )}
-      <p>
-        Изменение прибыли типового месяца относительно {rubles(base)} при изменении каждого фактора
-        на {decimal(data.shift_share * 100)}%.
-      </p>
-      {rows.map((row) => (
-        <div className="tornado-factor" key={row.code}>
-          <strong>{row.name}</strong>
-          {[
-            { label: 'Снижение', value: row.lower },
-            { label: 'Рост', value: row.upper },
-          ].map(({ label, value }) => (
-            <div key={label} className="tornado-row">
-              <span>{label}</span>
-              <div className="tornado-track" aria-hidden="true">
-                <i
-                  style={{
-                    left: (value < 0 ? 50 - (50 * Math.abs(value)) / limit : 50) + '%',
-                    width: (50 * Math.abs(value)) / limit + '%',
-                    background: label === 'Рост' ? '#0a4282' : '#945113',
-                  }}
-                />
-              </div>
-              <span>
-                {value > 0 ? '+' : ''}
-                {rubles(value)}
-              </span>
-            </div>
-          ))}
-        </div>
-      ))}
-      <h4>Стресс-сценарии</h4>
-      <div className="finance-scroll" tabIndex={0} aria-label="Стресс-сценарии">
-        <table>
-          <thead>
-            <tr>
-              {[
-                'Сценарий',
-                'Прибыль месяца',
-                'NPV',
-                'Окупаемость',
-                'Без окупаемости за 24 месяца',
-              ].map((label) => (
-                <th key={label}>{label}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {data.stresses.map((s) => (
-              <tr key={s.code}>
-                <th scope="row">{s.name}</th>
-                <td>{rubles(s.profit_steady_month_p50)}</td>
-                <td>{rubles(s.npv_p50)}</td>
-                <td>{months(s.payback_months_p50)}</td>
-                <td>{decimal(s.probability_no_payback_24 * 100)}%</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
   );
 }

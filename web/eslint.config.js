@@ -10,7 +10,6 @@ export default ts.config(
       'dist',
       'widget/dist',
       'node_modules',
-      'src/mocks/*.json',
       '*.tsbuildinfo',
       'playwright-report',
       'test-results',

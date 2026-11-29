@@ -27,7 +27,7 @@ for (const [endpoint, method, fixture] of responses) {
         '/responses/200/content/application~1json/schema',
     });
     const sample = JSON.parse(
-      readFileSync(new URL('../src/mocks/' + fixture + '.json', import.meta.url), 'utf8'),
+      readFileSync(new URL('./fixtures/' + fixture + '.json', import.meta.url), 'utf8'),
     );
     expect(schema(sample), validator.errorsText(schema.errors)).toBe(true);
   });

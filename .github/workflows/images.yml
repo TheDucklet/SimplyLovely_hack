@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - docker/**
+      - geostart-mockup-v6/**
       - web/**
       - src/**
       - config/**

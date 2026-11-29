@@ -8,5 +8,6 @@
 data
 web/node_modules
 web/dist
+geostart-mockup-v6/.vite
 docs/img
 **/__pycache__

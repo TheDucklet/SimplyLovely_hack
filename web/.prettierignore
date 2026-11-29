@@ -1,7 +1,7 @@
 dist
 node_modules
 package-lock.json
-src/mocks/*.json
+e2e/fixtures/*.json
 *.tsbuildinfo
 playwright-report
 test-results
