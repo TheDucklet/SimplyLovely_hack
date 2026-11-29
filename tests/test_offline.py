@@ -129,16 +129,14 @@ def test_nginx_proxies_only_internal_services(config: Path) -> None:
     assert "location /basemap/tiles/" in text
 
 
-def test_web_build_uses_local_basemap() -> None:
+def test_web_build_packages_preview_and_local_basemap() -> None:
     dockerfile = (ROOT / "docker" / "web" / "Dockerfile").read_text(encoding="utf-8")
-    compose = (ROOT / "compose.demo.yml").read_text(encoding="utf-8")
-    assert "ARG VITE_MAP_STYLE_URL=/basemap/style.json" in dockerfile
+    assert "COPY geostart-mockup-v6/ /usr/share/nginx/html/" in dockerfile
     assert "COPY docker/web/basemap /usr/share/nginx/html/basemap" in dockerfile
-    assert "${GEOSTART_MAP_STYLE_URL:-/basemap/style.json}" in compose
     for name in ("compose.demo.yml", "compose.vps.yml"):
         assert "protomaps/go-pmtiles:v1.31.2" in (ROOT / name).read_text(encoding="utf-8")
 
 
 def test_web_index_loads_no_external_assets() -> None:
-    index = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
-    assert not re.search(r"""(src|href)=["']https?://""", index)
+    index = (ROOT / "geostart-mockup-v6" / "index.html").read_text(encoding="utf-8")
+    assert not re.search(r"""\bsrc=["']https?://|<link\s[^>]*\bhref=["']https?://""", index)

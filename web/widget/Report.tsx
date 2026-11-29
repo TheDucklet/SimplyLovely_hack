@@ -4,8 +4,8 @@ import type { EconomicsReport } from '../src/api/economicsTypes';
 import type { LocationReport } from '../src/api/types';
 import { FinanceReport } from '../src/components/FinanceReport';
 import { months, rubles, riskLabels } from '../src/format';
-import { useResource } from '../src/hooks/useEconomics';
 import { post, type WidgetSettings } from './api';
+import { useResource } from './useResource';
 
 function Notice({ error, retry }: { error?: Error; retry: () => void }): ReactElement {
   if (!error) return <p role="status">Загружаем расчёт…</p>;

@@ -60,7 +60,7 @@ uv run pytest
 
 ### Веб-интерфейс
 
-После запуска API откройте второй терминал:
+Основной сайт ГеоСтарт v6 использует карту и данные из каталога `geostart-mockup-v6/`. Для локального запуска выполните:
 
 ```powershell
 cd web
@@ -68,7 +68,7 @@ npm ci
 npm run dev
 ```
 
-Откройте http://localhost:5173. Интерфейс использует реальные данные API по умолчанию. Переменные VITE_API_URL, VITE_USE_MOCKS и VITE_MAP_STYLE_URL задаются в web/.env.local по образцу web/.env.example. Устройство, автономный режим, проверки и production-сборка описаны в [docs/web.md](docs/web.md).
+Откройте http://localhost:5173. Команды `npm run build` и `npm run preview` открывают ту же версию на http://localhost:4173. Сборка виджета и сквозные проверки описаны в [docs/web.md](docs/web.md).
 
 ### Демо-стенд в Docker
 
