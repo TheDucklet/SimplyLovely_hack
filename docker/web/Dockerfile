@@ -9,7 +9,7 @@ ENV VITE_API_URL=/ \
     VITE_MAP_STYLE_URL=$VITE_MAP_STYLE_URL
 RUN npm run build
 
-FROM nginx:1.27-alpine
+FROM nginx:1.30.8-alpine3.24@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
 RUN apk upgrade --no-cache
 COPY docker/web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /web/dist /usr/share/nginx/html
