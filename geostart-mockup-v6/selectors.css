@@ -1,0 +1,72 @@
+.filters { grid-template-columns: 177px 184px; }
+.picker { min-width: 0; }
+.picker:hover { background: #f4f7fc; }
+.picker:focus-within { border-color: transparent; box-shadow: none; }
+.picker-trigger {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 26px 0 34px;
+  border: 0;
+  border-radius: inherit;
+  color: #24314a;
+  background: transparent;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 720;
+}
+.picker-trigger:focus-visible { outline-offset: -2px; }
+.picker-trigger span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker:has(.picker-trigger[aria-expanded="true"]) { background: #eef3fd; }
+.picker:has(.picker-trigger[aria-expanded="true"]) .chevron { transform: rotate(180deg); }
+.picker-panel {
+  position: absolute;
+  z-index: 18;
+  top: calc(100% + 10px);
+  left: -4px;
+  width: min(292px, calc(100vw - 36px));
+  padding: 6px;
+  border: 1px solid #dce4f0;
+  border-radius: 14px;
+  color: #24314a;
+  background: #fff;
+  box-shadow: 0 12px 30px #192f5530, 0 2px 6px #192f5515;
+  animation: arrive .17s ease-out;
+}
+[data-picker="niches"] .picker-panel { left: auto; right: -4px; }
+.picker-panel [role="listbox"] { max-height: min(390px, 55vh); overflow: auto; overscroll-behavior: contain; }
+.picker-panel [role="option"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 650;
+}
+.picker-panel [role="option"] span { min-width: 0; }
+.picker-panel [role="option"][aria-selected="true"] { color: #2346a2; font-weight: 820; }
+.picker-panel [role="option"][aria-selected="true"]::after {
+  content: '';
+  flex: 0 0 12px;
+  width: 12px;
+  height: 7px;
+  margin-left: 10px;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-2px) rotate(-45deg);
+}
+.picker-panel [role="option"]:hover, .picker-panel [role="option"].is-active { background: #edf3ff; }
+.map-loading { position: absolute; z-index: 3; top: 48%; left: 50%; margin: 0; padding: 11px 16px; max-width: calc(100% - 46px); text-align: center; transform: translate(-50%, -50%); background: #fff; border: 1px solid #dce4f0; border-radius: 10px; box-shadow: var(--shadow); font-size: 13px; }
+@media (max-width: 1120px) and (min-width: 1001px) {
+  .filters { grid-template-columns: 120px 150px; }
+}
+@media (max-width: 650px) {
+  .filters { grid-template-columns: 1fr 1fr; }
+}
