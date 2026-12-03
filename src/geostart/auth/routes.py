@@ -155,7 +155,7 @@ def me(principal: Annotated[Principal, Depends(current_principal)]) -> CurrentUs
         name=principal.name,
         roles=sorted(principal.roles),
         permissions=sorted(principal.permissions),
-        logout_url=LOGOUT_URL if settings.enabled else None,
+        logout_url=LOGOUT_URL if settings.enabled and not principal.is_guest else None,
     )
 
 

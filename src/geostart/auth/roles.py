@@ -7,6 +7,7 @@ class Role(StrEnum):
     CREDIT_OFFICER = "credit_officer"
     ANALYST = "analyst"
     ADMIN = "admin"
+    GUEST = "guest"
 
 
 class Permission(StrEnum):
@@ -26,7 +27,10 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.ADMIN: frozenset(
         {Permission.VIEW_MAP, Permission.LOCATION_REPORT, Permission.ACCESS_STATS, Permission.ACCESS_LOG}
     ),
+    Role.GUEST: frozenset({Permission.VIEW_MAP, Permission.LOCATION_REPORT}),
 }
+
+ASSIGNED_ROLES: frozenset[Role] = frozenset(Role) - {Role.GUEST}
 
 
 def permissions_of(roles: Iterable[Role]) -> frozenset[Permission]:

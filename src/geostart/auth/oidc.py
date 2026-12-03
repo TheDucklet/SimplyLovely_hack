@@ -5,7 +5,7 @@ from threading import Lock
 import httpx
 import jwt
 
-from geostart.auth.roles import Role
+from geostart.auth.roles import ASSIGNED_ROLES, Role
 from geostart.auth.settings import AuthSettings
 
 CACHE_SECONDS = 600
@@ -155,4 +155,4 @@ def roles_from_claims(settings: AuthSettings, claims: dict) -> frozenset[Role]:
     raw = claim(claims, settings.roles_claim)
     values = raw.split() if isinstance(raw, str) else raw if isinstance(raw, list) else []
     mapped = {settings.role_map.get(str(value), str(value)) for value in values}
-    return frozenset(Role(value) for value in mapped if value in Role)
+    return frozenset(Role(value) for value in mapped if value in ASSIGNED_ROLES)

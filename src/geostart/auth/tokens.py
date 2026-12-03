@@ -27,6 +27,10 @@ class Principal:
     def permissions(self) -> frozenset[Permission]:
         return permissions_of(self.roles)
 
+    @property
+    def is_guest(self) -> bool:
+        return Role.GUEST in self.roles
+
 
 def sign(payload: dict, secret: str, audience: str, lifetime: timedelta) -> str:
     now = datetime.now(UTC)
