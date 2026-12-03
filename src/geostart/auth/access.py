@@ -4,11 +4,12 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request
 
 from geostart.auth import oidc
-from geostart.auth.roles import Permission, Role
+from geostart.auth.roles import ASSIGNED_ROLES, Permission, Role
 from geostart.auth.settings import AuthSettings, auth_settings
 from geostart.auth.tokens import SESSION_COOKIE, Principal, session_principal
 
-ANONYMOUS = Principal(subject="anonymous", name="Без входа", roles=frozenset(Role), source="off")
+ANONYMOUS = Principal(subject="anonymous", name="Без входа", roles=ASSIGNED_ROLES, source="off")
+GUEST = Principal(subject="guest", name="Гость", roles=frozenset({Role.GUEST}), source="guest")
 LOGIN_REQUIRED = "Требуется вход в ГеоСтарт"
 
 
@@ -36,7 +37,10 @@ def resolve_principal(request: Request) -> Principal | None:
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() == "bearer" and token:
         return bearer_principal(settings, token.strip())
-    return session_principal(request.cookies.get(SESSION_COOKIE), settings.session_secret)
+    principal = session_principal(request.cookies.get(SESSION_COOKIE), settings.session_secret)
+    if principal is None and settings.guest_access:
+        return GUEST
+    return principal
 
 
 def current_principal(request: Request) -> Principal:
@@ -50,6 +54,8 @@ def current_principal(request: Request) -> Principal:
 def require(permission: Permission) -> Callable[[Principal], Principal]:
     def check(principal: Annotated[Principal, Depends(current_principal)]) -> Principal:
         if permission not in principal.permissions:
+            if principal.is_guest:
+                raise unauthorized()
             raise HTTPException(status_code=403, detail="Недостаточно прав для этого действия")
         return principal
 

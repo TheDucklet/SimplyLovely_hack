@@ -54,6 +54,8 @@ def place(body: bytes) -> tuple[str | None, str | None]:
 def user_fields(principal: Principal | None) -> tuple[str | None, list[str]]:
     if principal is None:
         return None, []
+    if principal.is_guest:
+        return None, sorted(principal.roles)
     return pseudonym(principal.subject, auth_settings().session_secret), sorted(principal.roles)
 
 

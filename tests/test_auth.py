@@ -27,7 +27,12 @@ def oidc_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("GEOSTART_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("GEOSTART_AUDIT_DIR", str(tmp_path / "audit"))
     monkeypatch.setenv("GEOSTART_USE_MOCKS", "true")
-    for name in ("GEOSTART_OIDC_CLIENT_SECRET", "GEOSTART_SESSION_SECRET", "GEOSTART_OIDC_INTERNAL_URL"):
+    for name in (
+        "GEOSTART_OIDC_CLIENT_SECRET",
+        "GEOSTART_SESSION_SECRET",
+        "GEOSTART_OIDC_INTERNAL_URL",
+        "GEOSTART_GUEST_ACCESS",
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(oidc, "http_client", lambda: TestClient(app))
     oidc.reset_cache()
@@ -286,9 +291,55 @@ def test_roles_from_bank_claims() -> None:
         cookie_secure=False,
         stub=False,
     )
-    claims = {"realm_access": {"roles": ["SME_CREDIT", "admin", "offline_access"]}}
+    claims = {"realm_access": {"roles": ["SME_CREDIT", "admin", "offline_access", "guest"]}}
     assert oidc.roles_from_claims(settings, claims) == {Role.CREDIT_OFFICER, Role.ADMIN}
     assert oidc.roles_from_claims(settings, {"realm_access": "x"}) == frozenset()
     assert json.loads(json.dumps(sorted(ROLE_PERMISSIONS[Role.ADMIN]))) == sorted(
         {"view_map", "location_report", "access_stats", "access_log"}
     )
+
+
+@pytest.fixture
+def guest_env(oidc_env: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("GEOSTART_GUEST_ACCESS", "true")
+    return oidc_env
+
+
+def test_guest_gets_map_and_report_without_login(guest_env: Path) -> None:
+    client = TestClient(app)
+    assert client.get("/api/v1/cities").status_code == 200
+    assert client.post("/api/v1/report", json=report_body()).status_code == 200
+    me = client.get("/api/auth/me").json()
+    assert (me["mode"], me["name"], me["roles"]) == ("oidc", "Гость", ["guest"])
+    assert set(me["permissions"]) == {"view_map", "location_report"}
+    assert me["logout_url"] is None
+
+
+def test_guest_must_log_in_for_credit_check_and_admin(guest_env: Path) -> None:
+    client = TestClient(app)
+    denied = client.post("/api/v2/credit-check", json={})
+    assert denied.status_code == 401
+    assert denied.headers["content-type"].startswith("application/problem+json")
+    assert client.get("/api/admin/access-log").status_code == 401
+    assert client.get("/api/admin/access-stats").status_code == 401
+    login(client, "demo-credit-officer")
+    assert client.post("/api/v2/credit-check", json={}).status_code == 422
+    assert client.get("/api/auth/me").json()["roles"] == ["credit_officer"]
+
+
+def test_guest_requests_are_logged_without_user(guest_env: Path) -> None:
+    TestClient(app).post("/api/v1/report", json=report_body())
+    admin = TestClient(app)
+    login(admin, "demo-admin")
+    entry = admin.get("/api/admin/access-log").json()[0]
+    assert (entry["action"], entry["status"], entry["user"], entry["roles"]) == (
+        "location_report",
+        200,
+        None,
+        ["guest"],
+    )
+
+
+def test_guest_access_is_off_by_default(oidc_env: Path) -> None:
+    assert auth_settings().guest_access is False
+    assert TestClient(app).get("/api/auth/me").status_code == 401

@@ -32,6 +32,7 @@ class AuthSettings:
     session_hours: float
     cookie_secure: bool
     stub: bool
+    guest_access: bool = False
 
     @property
     def enabled(self) -> bool:
@@ -104,6 +105,7 @@ def auth_settings() -> AuthSettings:
         session_hours=float(env("GEOSTART_SESSION_HOURS", "8")),
         cookie_secure=urlsplit(public_url).scheme == "https",
         stub=stub,
+        guest_access=env("GEOSTART_GUEST_ACCESS", "false").lower() in TRUE_VALUES,
     )
     if settings.enabled:
         validate(settings)
