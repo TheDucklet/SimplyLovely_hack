@@ -251,6 +251,16 @@ def test_moscow_patent_uses_central_rate_when_district_is_unknown(taxes: dict) -
     assert patent_cost(taxes, "tula", "pickup_point", np.ones(1), 0.0, None) is None
 
 
+def test_moscow_patent_without_rate_is_unavailable(taxes: dict) -> None:
+    rules = taxes["patent_system"]
+    niche = next(
+        code
+        for code in rules["max_annual_revenue_limit"]["applies_to"]
+        if f"moscow_{code}_no_hall_annual_max" not in rules
+    )
+    assert patent_cost(taxes, "moscow", niche, np.ones(1), 0.0, None) is None
+
+
 def test_patent_cost_reads_generic_city_keys(taxes: dict) -> None:
     saint_petersburg = patent_cost(taxes, "saint_petersburg", "coffee", np.ones(2), 0.6, None)
     tula = patent_cost(taxes, "tula", "bakery", np.ones(2), 0.6, None)

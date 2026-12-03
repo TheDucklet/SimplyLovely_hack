@@ -223,7 +223,7 @@ def evaluate_location(
 ) -> LocationReport: ...
 ```
 
-`score_city` сохраняет результат в `data/scores/<city>_<niche>.parquet` с полями `h3`, `revenue_p10`, `revenue_p50`, `revenue_p90`, `profit_p50`, `payback_months_p50` (пусто, если прибыль не положительная), `risk_level` (`low`, `medium`, `high`), `competitors_500m`. Расчёт города запускается командой `uv run python -m geostart.model score --city moscow --niche coffee`.
+`score_city` сохраняет результат в `data/scores/<city>_<niche>.parquet` с полями `h3`, `revenue_p10`, `revenue_p50`, `revenue_p90`, `profit_p50` (медиана прибыли установившегося месяца по движку финмодели), `payback_months_p50` (пусто, если прибыль не положительная), `risk_level` (`low`, `medium`, `high`), `competitors_500m`. Расчёт города запускается командой `uv run python -m geostart.model score --city moscow --niche coffee`.
 
 `LocationReport` и остальные модели ответов API лежат в `src/geostart/schemas.py`. Модель Романа возвращает `geostart.schemas.LocationReport`, API отдаёт её без преобразований.
 
@@ -258,10 +258,12 @@ def evaluate_location(
   "niche": "coffee",
   "data_version": "2026-10-18",
   "items": [
-    {"h3": "8911aa7a2c3ffff", "revenue_p50": 820000, "payback_months_p50": 31.5, "risk_level": "medium", "competitors_500m": 9}
+    {"h3": "8911aa7a2c3ffff", "revenue_p50": 820000, "profit_p50": 41000, "populated": true, "payback_months_p50": 31.5, "risk_level": "medium", "competitors_500m": 9}
   ]
 }
 ```
+
+Поле `populated` равно `true`, если в ячейке не меньше 10 жителей и работающих вместе. Карта не рисует незаселённые ячейки (промзоны, парки, водоёмы).
 
 `GET /competitors?city=moscow&niche=coffee`:
 

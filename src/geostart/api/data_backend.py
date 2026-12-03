@@ -9,7 +9,15 @@ from geostart.config import CityConfig, competitor_niche, load_cities, load_nich
 from geostart.explanations import generate_explanation
 from geostart.model import evaluate_location
 from geostart.model.service import city_context
-from geostart.schemas import AddressMatch, Competitor, HexesResponse, HexScore, LocationReport, ReportRequest
+from geostart.schemas import (
+    POPULATED_MIN_PEOPLE,
+    AddressMatch,
+    Competitor,
+    HexesResponse,
+    HexScore,
+    LocationReport,
+    ReportRequest,
+)
 from geostart.settings import data_dir, processed_dir, storage_mode, warmup_cities
 from geostart.storage import reader
 
@@ -82,10 +90,15 @@ def data_hexes(city_code: str, niche_code: str) -> HexesResponse:
         f"Город {city_code} ещё не рассчитан для ниши {niche_code}, запустите "
         f"uv run python -m geostart.model score --city {city_code} --niche {niche_code}",
     )
+    features = processed_file(city_code, "hex_features.parquet")
+    people = features["residents"].fillna(0) + features["workers"].fillna(0)
+    populated = set(features.loc[people.ge(POPULATED_MIN_PEOPLE), "h3"])
     items = [
         HexScore(
             h3=row.h3,
             revenue_p50=round(float(row.revenue_p50)),
+            profit_p50=round(float(row.profit_p50)),
+            populated=row.h3 in populated,
             payback_months_p50=optional_number(row.payback_months_p50),
             risk_level=row.risk_level,
             competitors_500m=int(row.competitors_500m),

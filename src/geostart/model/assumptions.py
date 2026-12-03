@@ -42,6 +42,27 @@ PROFESSION_NAMES = {
 }
 
 
+REGIME_LABELS = {
+    "usn_income_6": "УСН «Доходы» 6%",
+    "usn_income_minus_expenses_15": "УСН «Доходы минус расходы» 15%",
+    "patent": "патент",
+    "ausn_income_8": "АУСН «Доходы» 8%",
+    "ausn_income_minus_expenses_20": "АУСН «Доходы минус расходы» 20%",
+}
+
+
+def regime_source(taxes: Mapping[str, object], regime: str) -> str | None:
+    if regime == TaxRegime.INCOME:
+        return taxes["usn_income_rate"].get("source")
+    if regime == TaxRegime.INCOME_MINUS_EXPENSES:
+        return taxes["usn_income_minus_expenses_rate"].get("source")
+    section = taxes.get("patent_system" if regime == "patent" else "ausn", {})
+    for item in section.values() if isinstance(section, Mapping) else []:
+        if isinstance(item, Mapping) and item.get("source"):
+            return str(item["source"])
+    return None
+
+
 def tax_assumptions(
     taxes: Mapping[str, object],
     niche: str,
@@ -71,12 +92,10 @@ def tax_assumptions(
         ),
         Assumption(name="Взносы на одного сотрудника", value=contribution, unit="₽/месяц", source=source),
         Assumption(
-            name="Налог УСН в месяц",
+            name=f"Налог в месяц, режим {REGIME_LABELS.get(regime, regime)}",
             value=usn_p50,
             unit="₽/месяц",
-            source=taxes[
-                "usn_income_rate" if regime == TaxRegime.INCOME else "usn_income_minus_expenses_rate"
-            ].get("source"),
+            source=regime_source(taxes, regime),
         ),
     ]
     if reduced_applies:

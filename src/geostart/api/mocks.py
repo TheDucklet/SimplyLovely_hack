@@ -8,6 +8,7 @@ import pandas as pd
 from geostart.config import CityConfig, competitor_niche
 from geostart.pipeline.fixtures import build_addresses, build_competitors, build_hex_features
 from geostart.schemas import (
+    POPULATED_MIN_PEOPLE,
     AddressMatch,
     Assumption,
     Competitor,
@@ -267,6 +268,8 @@ def mock_hexes(city_code: str, niche_code: str) -> HexesResponse:
             HexScore(
                 h3=row.h3,
                 revenue_p50=round(revenue),
+                profit_p50=round(profit),
+                populated=row.residents + row.workers >= POPULATED_MIN_PEOPLE,
                 payback_months_p50=payback_months(niche_code, profit),
                 risk_level=risk_level(profit, revenue),
                 competitors_500m=competitors,

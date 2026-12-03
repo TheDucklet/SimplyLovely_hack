@@ -25,9 +25,14 @@ class NicheInfo(BaseModel):
     name: str
 
 
+POPULATED_MIN_PEOPLE = 10
+
+
 class HexScore(BaseModel):
     h3: str
     revenue_p50: float
+    profit_p50: float
+    populated: bool
     payback_months_p50: float | None
     risk_level: RiskLevel
     competitors_500m: int

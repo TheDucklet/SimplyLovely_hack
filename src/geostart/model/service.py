@@ -13,6 +13,9 @@ from shapely.ops import unary_union
 
 from geostart import settings
 from geostart.config import get_city, get_niche
+from geostart.economics.grid import GridFinance, grid_finance
+from geostart.economics.service import CENTRAL_OKRUG
+from geostart.economics.taxes import MOSCOW as MOSCOW_CODE
 from geostart.model.assumptions import (
     PARAMETER_NAMES,
     demand_assumptions,
@@ -24,7 +27,6 @@ from geostart.model.assumptions import (
 )
 from geostart.model.data import city_directory, competitors_for_niche, scores_directory
 from geostart.model.demand import (
-    DEFAULT_SEED,
     GRID_EDGE_SAFETY_FACTOR,
     GRID_RADIUS_MARGIN,
     QUANTILES,
@@ -36,11 +38,7 @@ from geostart.model.demand import (
 )
 from geostart.model.factors import COMPETITOR_RADIUS_M, explain_factors
 from geostart.model.finance import (
-    FinanceResult,
-    calculate_finance,
-    payback_months,
     risk_levels,
-    sample_finance_parameters,
 )
 from geostart.model.simulation import simulate_revenues
 from geostart.model.spatial import CellNeighborhood
@@ -281,22 +279,17 @@ def run_simulation(
     samples: pd.DataFrame,
     area_m2: float | None = None,
     rent_rub_m2_month: float | None = None,
-) -> tuple[np.ndarray, FinanceResult]:
+) -> tuple[np.ndarray, GridFinance]:
     revenues = simulate_revenues(model, samples)
-    finance_samples = sample_finance_parameters(inputs.parameters, len(samples), DEFAULT_SEED)
-    if area_m2 is not None:
-        finance_samples["area_m2"] = area_m2
     rates = rent_rates(inputs, model.features)
     if rent_rub_m2_month is not None:
         rates = np.full(len(model.features), rent_rub_m2_month)
-    finance = calculate_finance(
-        revenues,
-        finance_samples,
-        rates,
-        inputs.salary,
-        inputs.parameters["tax_regime_default"],
-        inputs.taxes,
-        niche=str(inputs.parameters["niche"]),
+    central = None
+    if inputs.city == MOSCOW_CODE:
+        okrugs = model.features["district"].map(inputs.district_okrugs)
+        central = (okrugs.isna() | okrugs.eq(CENTRAL_OKRUG)).to_numpy()
+    finance = grid_finance(
+        inputs.city, str(inputs.parameters["niche"]), revenues, rates, central=central, area_m2=area_m2
     )
     return revenues, finance
 
@@ -328,12 +321,7 @@ def score_city(city: str, niche: str) -> pd.DataFrame:
     inputs, samples, model = context.inputs, context.samples, context.model
     revenues, finance = run_simulation(inputs, model, samples)
     quantiles = np.quantile(revenues, QUANTILES, axis=0)
-    displayed_costs = sum(
-        np.median(getattr(finance, name), axis=0)
-        for name in ("rent", "payroll", "cogs", "usn_taxes", "vat", "other")
-    )
-    profit_p50 = quantiles[1] - displayed_costs
-    capex_p50 = np.median(finance.capex, axis=0)
+    profit_p50 = np.median(finance.profits, axis=0)
     counts = [len(indices) for indices in context.nearby]
     scores = pd.DataFrame(
         {
@@ -342,7 +330,7 @@ def score_city(city: str, niche: str) -> pd.DataFrame:
             "revenue_p50": quantiles[1],
             "revenue_p90": quantiles[2],
             "profit_p50": profit_p50,
-            "payback_months_p50": payback_months(capex_p50, profit_p50),
+            "payback_months_p50": finance.payback_p50(),
             "risk_level": risk_levels(finance.profits),
             "competitors_500m": counts,
         }
@@ -496,11 +484,12 @@ def evaluate_location(
         name: float(np.median(getattr(finance, name)[:, candidate_index]))
         for name in ("rent", "payroll", "cogs", "taxes", "other")
     }
-    usn_p50 = float(np.median(finance.usn_taxes[:, candidate_index]))
-    vat_p50 = float(np.median(finance.vat[:, candidate_index]))
-    components["taxes"] = usn_p50 + vat_p50
+    components["taxes"] = float(np.median(finance.usn_taxes[:, candidate_index])) + float(
+        np.median(finance.vat[:, candidate_index])
+    )
     components["total"] = sum(components.values())
-    profit_p50 = float(quantiles[1]) - components["total"]
+    profit_p50 = float(np.median(finance.profits[:, candidate_index]))
+    payback_p50 = float(finance.payback_p50()[candidate_index])
     selected = inputs.competitors.loc[inputs.competitors["niche"].eq(niche)].reset_index(drop=True)
     nearby = nearby_indices(features.iloc[[candidate_index]], inputs.competitors, niche)[0]
     center = np.array(h3.cell_to_latlng(cell))
@@ -534,9 +523,21 @@ def evaluate_location(
             niche,
             inputs.salary,
             revenues[:, candidate_index],
-            usn_p50,
+            float(np.median(finance.usn_taxes[:, candidate_index])),
             finance.vat[:, candidate_index],
-            str(inputs.parameters["tax_regime_default"]),
+            str(finance.regimes[candidate_index]),
+        )
+    )
+    assumptions.append(
+        Assumption(
+            name="Прибыль в отчёте",
+            value=(
+                "Медиана прибыли установившегося месяца по сценариям расчёта с теми же расходами "
+                "и налоговым режимом, что во вкладке «Финмодель». Медиана прибыли не равна разности "
+                "медиан выручки и расходов"
+            ),
+            unit="",
+            source=None,
         )
     )
     if any("эффект ограничен выручкой" in factor.name for factor in factors):
@@ -613,7 +614,7 @@ def evaluate_location(
         costs_month=MonthlyCosts(**components),
         profit_month_p50=profit_p50,
         capex_rub_p50=capex_p50,
-        payback_months_p50=capex_p50 / profit_p50 if profit_p50 > 0 else None,
+        payback_months_p50=None if np.isnan(payback_p50) else payback_p50,
         risk_level=str(risk_levels(finance.profits)[candidate_index]),
         factors=factors,
         competitors=competitor_reports,

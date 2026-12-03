@@ -1,6 +1,6 @@
 import pandas as pd
 
-from geostart.schemas import AddressMatch, Competitor, HexesResponse, HexScore
+from geostart.schemas import POPULATED_MIN_PEOPLE, AddressMatch, Competitor, HexesResponse, HexScore
 from geostart.storage.connection import DatabaseRole, connect
 
 SEARCH_LIMIT = 10
@@ -10,10 +10,13 @@ HEXES_QUERY = """
 SELECT
     s.h3,
     s.revenue_p50,
+    s.profit_p50,
+    COALESCE(f.residents + f.workers >= %(min_people)s, FALSE) AS populated,
     s.payback_months_p50,
     s.risk_level,
     s.competitors_500m
 FROM geo.scores AS s
+LEFT JOIN geo.hex_features AS f ON f.city = s.city AND f.h3 = s.h3
 WHERE s.city = %(city)s
     AND s.niche = %(niche)s
 ORDER BY s.h3
@@ -145,7 +148,9 @@ def latest_data_version() -> str:
 
 def db_hexes(city_code: str, niche_code: str) -> HexesResponse:
     with connect(DatabaseRole.API) as connection:
-        rows = connection.execute(HEXES_QUERY, {"city": city_code, "niche": niche_code}).fetchall()
+        rows = connection.execute(
+            HEXES_QUERY, {"city": city_code, "niche": niche_code, "min_people": POPULATED_MIN_PEOPLE}
+        ).fetchall()
         version_row = connection.execute(CITY_VERSION_QUERY, {"city": city_code}).fetchone()
     if not rows:
         raise CityNotLoadedError(
@@ -156,11 +161,13 @@ def db_hexes(city_code: str, niche_code: str) -> HexesResponse:
         HexScore(
             h3=h3,
             revenue_p50=round(revenue),
+            profit_p50=round(profit),
+            populated=bool(populated),
             payback_months_p50=payback,
             risk_level=risk,
             competitors_500m=competitors,
         )
-        for h3, revenue, payback, risk, competitors in rows
+        for h3, revenue, profit, populated, payback, risk, competitors in rows
     ]
     return HexesResponse(
         city=city_code,
