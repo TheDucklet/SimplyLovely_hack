@@ -178,7 +178,9 @@ def patent_cost(
     if city == MOSCOW:
         kind = "with_hall" if with_hall else "no_hall"
         bound = "min" if central is False else "max"
-        item = rules[f"moscow_{niche}_{kind}_annual_{bound}"]
+        item = rules.get(f"moscow_{niche}_{kind}_annual_{bound}")
+        if item is None:
+            return None
         place = "вне ЦАО по минимальной ставке" if central is False else "по ставке ЦАО"
         if central is None:
             place = "по ставке ЦАО, так как округ точки не задан"

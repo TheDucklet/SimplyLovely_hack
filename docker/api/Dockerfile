@@ -18,6 +18,6 @@ COPY research ./research
 RUN uv sync --locked --no-dev
 COPY docker/api/entrypoint.sh /usr/local/bin/geostart-entrypoint
 EXPOSE 8000
-HEALTHCHECK --interval=10s --timeout=5s --start-period=120s --retries=12 \
+HEALTHCHECK --interval=10s --timeout=5s --start-period=600s --retries=12 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4)"
 ENTRYPOINT ["sh", "/usr/local/bin/geostart-entrypoint"]

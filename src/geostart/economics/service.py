@@ -393,7 +393,9 @@ def resolve_demand(context: EconomicContext, request: EconomicsRequest) -> Deman
     return traffic_demand(context, demand, DEFAULT_RUNS)
 
 
-def cost_samples(context: EconomicContext, request: EconomicsRequest, runs: int) -> dict[str, np.ndarray]:
+def sampled_costs(
+    context: EconomicContext, runs: int, overrides: Mapping[str, float | None]
+) -> dict[str, np.ndarray]:
     random = generator(COST_SEED_STREAM)
     costs = context.parameters["costs"]
     sampled = {
@@ -402,6 +404,13 @@ def cost_samples(context: EconomicContext, request: EconomicsRequest, runs: int)
         )
         for name in COST_PARAMETERS
     }
+    for name, value in overrides.items():
+        if value is not None:
+            sampled[name] = np.full(runs, float(value))
+    return sampled
+
+
+def cost_samples(context: EconomicContext, request: EconomicsRequest, runs: int) -> dict[str, np.ndarray]:
     overrides = {
         "area_m2": request.premises.area_m2,
         "staff_count": request.operations.staff_count,
@@ -409,10 +418,7 @@ def cost_samples(context: EconomicContext, request: EconomicsRequest, runs: int)
         "other_opex_rub": request.operations.other_opex_rub_month,
         "capex_rub": request.investment.capex_rub,
     }
-    for name, value in overrides.items():
-        if value is not None:
-            sampled[name] = np.full(runs, float(value))
-    return sampled
+    return sampled_costs(context, runs, overrides)
 
 
 @dataclass(frozen=True)

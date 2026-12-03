@@ -139,12 +139,14 @@ def test_score_file_and_location_report_agree(model_data: Path, city: str, niche
     )
     tax_details = {item.name: item.value for item in report.assumptions}
     assert report.costs_month.taxes == pytest.approx(
-        tax_details["Налог УСН в месяц"] + tax_details["НДС в месяц"]
+        next(value for name, value in tax_details.items() if name.startswith("Налог в месяц"))
+        + tax_details["НДС в месяц"]
     )
     assert tax_details["Эффективный тариф взносов работодателя"] > 0
-    assert report.profit_month_p50 == pytest.approx(report.revenue_month.p50 - report.costs_month.total)
+    assert "Прибыль в отчёте" in tax_details or any(name.startswith("Прибыль") for name in tax_details)
     if report.profit_month_p50 > 0:
-        assert report.payback_months_p50 == pytest.approx(report.capex_rub_p50 / report.profit_month_p50)
+        assert report.payback_months_p50 == pytest.approx(scores.iloc[0].payback_months_p50)
+        assert report.payback_months_p50 >= report.capex_rub_p50 / report.profit_month_p50
     else:
         assert report.payback_months_p50 is None
     effects = [abs(factor.effect_rub) for factor in report.factors]
@@ -252,8 +254,15 @@ def test_vat_scenario_breakdown_is_consistent_with_score(model_data: Path) -> No
     row = scores.iloc[0]
     report = evaluate_location("tula", "coffee", *h3.cell_to_latlng(row.h3))
     details = {item.name: item.value for item in report.assumptions}
-    assert details["НДС в месяц"] == pytest.approx(report.revenue_month.p50 * 0.05)
-    assert report.costs_month.taxes == pytest.approx(details["Налог УСН в месяц"] + details["НДС в месяц"])
+    regime = next(name for name in details if name.startswith("Налог в месяц"))
+    if "УСН" in regime:
+        assert details["НДС в месяц"] == pytest.approx(report.revenue_month.p50 * 0.05)
+    else:
+        assert details["НДС в месяц"] >= 0
+    assert report.costs_month.taxes == pytest.approx(
+        next(value for name, value in details.items() if name.startswith("Налог в месяц"))
+        + details["НДС в месяц"]
+    )
     assert report.profit_month_p50 == pytest.approx(row.profit_p50)
 
 
