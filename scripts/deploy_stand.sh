@@ -145,4 +145,11 @@ expect "данные" "$BASE/api/v1/cities" "200 401" || rollback
 expect "подложка" "$BASE/basemap/tiles/geostart/10/618/320.mvt" "200" || rollback
 expect "вход" "$BASE/api/auth/login" "303 307" || rollback
 echo "  версия данных: $(curl -s "$BASE/api/v1/health")"
+DOMAIN="${GEOSTART_DOMAIN:-$(grep -E '^GEOSTART_DOMAIN=' .env 2>/dev/null | cut -d= -f2- | tr -d '' || true)}"
+if [ -n "$DOMAIN" ]; then
+  step "Проверка HTTPS на https://${DOMAIN}"
+  if ! GEOSTART_CHECK_ATTEMPTS=30 expect "HTTPS" "https://${DOMAIN}/api/v1/health" "200"; then
+    echo "  HTTPS пока не отвечает, проверьте DNS-запись домена и журнал: docker compose -f $COMPOSE_FILE logs caddy" >&2
+  fi
+fi
 step "Стенд обновлён, образы ${GEOSTART_API_IMAGE} и ${GEOSTART_WEB_IMAGE}"

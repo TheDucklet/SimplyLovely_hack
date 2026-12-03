@@ -15,7 +15,7 @@ services:
       - ./data:/app/data
     environment:
       FORWARDED_ALLOW_IPS: "*"
-      GEOSTART_WARMUP_CITIES: ${GEOSTART_WARMUP_CITIES:-moscow,tula}
+      GEOSTART_WARMUP_CITIES: ${GEOSTART_WARMUP_CITIES:-moscow,saint_petersburg,tula,yaroslavl,novosibirsk,yekaterinburg}
       GEOSTART_AUTH_MODE: ${GEOSTART_AUTH_MODE:-oidc}
       GEOSTART_IDP_STUB: ${GEOSTART_IDP_STUB:-true}
       GEOSTART_GUEST_ACCESS: ${GEOSTART_GUEST_ACCESS:-true}
@@ -23,7 +23,7 @@ services:
       GEOSTART_EXPLANATION_URL: ${GEOSTART_EXPLANATION_URL:-http://127.0.0.1:11434/api/generate}
       GEOSTART_EXPLANATION_MODEL: ${GEOSTART_EXPLANATION_MODEL:-qwen2.5:3b}
       GEOSTART_EXPLANATION_TIMEOUT: ${GEOSTART_EXPLANATION_TIMEOUT:-10}
-      GEOSTART_PUBLIC_URL: ${GEOSTART_PUBLIC_URL:-http://fintech.shenti.space}
+      GEOSTART_PUBLIC_URL: https://${GEOSTART_DOMAIN:?задайте GEOSTART_DOMAIN в .env}
       GEOSTART_OIDC_ISSUER: ${GEOSTART_OIDC_ISSUER:-}
       GEOSTART_OIDC_INTERNAL_URL: ${GEOSTART_OIDC_INTERNAL_URL:-}
       GEOSTART_OIDC_CLIENT_ID: ${GEOSTART_OIDC_CLIENT_ID:-geostart}
@@ -34,28 +34,28 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "0.8"
-          memory: 640M
+          cpus: "3.0"
+          memory: 5G
         reservations:
-          memory: 256M
-    memswap_limit: 640M
+          memory: 1G
+    memswap_limit: 5G
     logging: *logging
     restart: unless-stopped
 
   tiles:
     image: protomaps/go-pmtiles:v1.31.2
     pull_policy: never
-    command: ["serve", "/data", "--port=8080", "--cache-size=8"]
+    command: ["serve", "/data", "--port=8080", "--cache-size=64"]
     volumes:
       - ./data/basemap:/data:ro
     deploy:
       resources:
         limits:
-          cpus: "0.2"
-          memory: 32M
+          cpus: "0.5"
+          memory: 256M
         reservations:
-          memory: 8M
-    memswap_limit: 32M
+          memory: 32M
+    memswap_limit: 256M
     logging: *logging
     restart: unless-stopped
 
@@ -74,10 +74,37 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "0.2"
-          memory: 48M
+          cpus: "0.5"
+          memory: 128M
         reservations:
           memory: 16M
-    memswap_limit: 48M
+    memswap_limit: 128M
     logging: *logging
     restart: unless-stopped
+
+  caddy:
+    image: caddy:2.10-alpine
+    depends_on:
+      - web
+    environment:
+      GEOSTART_DOMAIN: ${GEOSTART_DOMAIN:?задайте GEOSTART_DOMAIN в .env}
+      GEOSTART_ACME_EMAIL: ${GEOSTART_ACME_EMAIL:?задайте GEOSTART_ACME_EMAIL в .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    logging: *logging
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
