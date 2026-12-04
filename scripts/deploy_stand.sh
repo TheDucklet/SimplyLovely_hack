@@ -13,7 +13,10 @@ usage() {
   --no-pull  взять образы, уже загруженные на сервер
 
 Переменные: GEOSTART_COMPOSE (compose.vps.yml), GEOSTART_VPS_PORT (8081),
-GEOSTART_IMAGE_PREFIX (ghcr.io/theducklet/geostart), PYTHON (python3).
+GEOSTART_IMAGE_PREFIX (ghcr.io/theducklet/geostart), PYTHON (python3),
+GEOSTART_WAIT_SECONDS (900) – сколько ждать готовности контейнеров. При новых
+параметрах ниш API пересчитывает карту всех городов перед запуском, на сервере
+4 vCPU это занимает 5-8 минут.
 TEXT
 }
 
@@ -38,6 +41,7 @@ COMPOSE_FILE="${GEOSTART_COMPOSE:-compose.vps.yml}"
 PORT="${GEOSTART_VPS_PORT:-8081}"
 PREFIX="${GEOSTART_IMAGE_PREFIX:-ghcr.io/theducklet/geostart}"
 PYTHON="${PYTHON:-python3}"
+WAIT_SECONDS="${GEOSTART_WAIT_SECONDS:-900}"
 BASE="http://127.0.0.1:${PORT}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 DATA_BACKUP=""
@@ -93,7 +97,7 @@ rollback() {
   fi
   if [ -n "$ROLLBACK_API" ] && [ -n "$ROLLBACK_WEB" ]; then
     GEOSTART_API_IMAGE="$ROLLBACK_API" GEOSTART_WEB_IMAGE="$ROLLBACK_WEB" \
-      docker compose -f "$COMPOSE_FILE" up -d --wait --wait-timeout 300 || true
+      docker compose -f "$COMPOSE_FILE" up -d --wait --wait-timeout "$WAIT_SECONDS" || true
   fi
   exit 1
 }
@@ -122,8 +126,8 @@ if [ -n "$DATA_ARCHIVE" ]; then
   compose run --rm --no-deps --entrypoint python api -m geostart.release verify || rollback
 fi
 
-step "Запуск стенда из $COMPOSE_FILE"
-compose up -d --wait --wait-timeout 300 || rollback
+step "Запуск стенда из $COMPOSE_FILE, ожидание готовности до $WAIT_SECONDS с"
+compose up -d --wait --wait-timeout "$WAIT_SECONDS" || rollback
 
 expect() {
   local name="$1" url="$2" allowed="$3" code attempt
@@ -145,7 +149,8 @@ expect "данные" "$BASE/api/v1/cities" "200 401" || rollback
 expect "подложка" "$BASE/basemap/tiles/geostart/10/618/320.mvt" "200" || rollback
 expect "вход" "$BASE/api/auth/login" "303 307" || rollback
 echo "  версия данных: $(curl -s "$BASE/api/v1/health")"
-DOMAIN="${GEOSTART_DOMAIN:-$(grep -E '^GEOSTART_DOMAIN=' .env 2>/dev/null | cut -d= -f2- | tr -d '' || true)}"
+DOMAIN="${GEOSTART_DOMAIN:-$(grep -E '^GEOSTART_DOMAIN=' .env 2>/dev/null | cut -d= -f2- | tr -d '
+' || true)}"
 if [ -n "$DOMAIN" ]; then
   step "Проверка HTTPS на https://${DOMAIN}"
   if ! GEOSTART_CHECK_ATTEMPTS=30 expect "HTTPS" "https://${DOMAIN}/api/v1/health" "200"; then
