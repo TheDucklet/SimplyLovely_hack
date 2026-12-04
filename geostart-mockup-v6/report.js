@@ -228,7 +228,8 @@ const reportView = (() => {
     if (second) {
       const a = getMetrics(first);
       const b = getMetrics(second);
-      rows('compare-list', [['Выручка в месяц', rubles(a.revenue), rubles(b.revenue)], ['Расходы в месяц', rubles(a.costs?.total), rubles(b.costs?.total)],
+      const spending = (metrics) => metrics.typical ? metrics.revenue - metrics.profit : metrics.costs?.total;
+      rows('compare-list', [['Выручка в месяц', rubles(a.revenue), rubles(b.revenue)], ['Расходы в месяц', rubles(spending(a)), rubles(spending(b))],
         ['Прибыль в месяц', rubles(a.profit), rubles(b.profit)], ['Окупаемость', months(a.payback), months(b.payback)]]);
     }
   }
