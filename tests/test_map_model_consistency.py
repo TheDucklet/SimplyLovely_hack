@@ -1,6 +1,9 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
+from geostart.economics import grid, service
 from geostart.economics.grid import grid_finance
 from geostart.economics.service import calculate
 from geostart.schemas_v2 import EconomicsRequest
@@ -16,6 +19,19 @@ CONTROL = [
     ("novosibirsk", "pickup_point", 200_000),
     ("yaroslavl", "flowers", 500_000),
 ]
+SALARY_WITHOUT_DATA = 75_000.0
+
+
+@pytest.fixture(autouse=True)
+def salary_without_city_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = service.load_context
+
+    def with_salary(city: str, niche: str) -> service.EconomicContext:
+        context = original(city, niche)
+        return context if context.salary is not None else replace(context, salary=SALARY_WITHOUT_DATA)
+
+    monkeypatch.setattr(service, "load_context", with_salary)
+    monkeypatch.setattr(grid, "load_context", with_salary)
 
 
 @pytest.mark.parametrize(("city", "niche", "revenue"), CONTROL)
