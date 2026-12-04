@@ -156,6 +156,10 @@ def test_score_file_and_location_report_agree(model_data: Path, city: str, niche
         assert report.payback_months_p50 >= report.capex_rub_p50 / report.profit_month_p50
     else:
         assert report.payback_months_p50 is None
+    shares = {item.months: item for item in report.payback_horizons}
+    assert set(shares) == {36, 60}
+    assert shares[60].share_paid >= shares[36].share_paid
+    assert all(item.share_paid_discounted <= item.share_paid for item in shares.values())
     effects = [abs(factor.effect_rub) for factor in report.factors]
     assert effects == sorted(effects, reverse=True)
     if city == "tula":

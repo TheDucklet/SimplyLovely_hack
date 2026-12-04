@@ -94,6 +94,10 @@ class Premises(StrictModel):
 
 class Operations(StrictModel):
     staff_count: float | None = Field(default=None, ge=0, le=500)
+    owner_works: bool | None = Field(
+        default=None,
+        description="Владелец работает в точке сам и занимает одну ставку, пусто – по исследованию ниши",
+    )
     salary_rub_month: float | None = Field(default=None, gt=0, le=1000000)
     cogs_share: float | None = Field(default=None, ge=0, lt=1)
     other_opex_rub_month: float | None = Field(default=None, ge=0, le=100000000)
@@ -302,6 +306,16 @@ class YearRow(BaseModel):
     operating_cash_flow: float
 
 
+class PaybackHorizon(BaseModel):
+    months: int
+    share_paid: float = Field(ge=0, le=1, description="Доля сценариев, окупившихся за срок")
+    share_paid_discounted: float = Field(
+        ge=0, le=1, description="Доля сценариев, окупившихся за срок с учётом ставки дисконтирования"
+    )
+    payback_months_when_paid: OptionalRange
+    discounted_payback_months_when_paid: OptionalRange
+
+
 class EconomicsMetrics(BaseModel):
     npv: MoneyRange
     irr_annual: OptionalRange
@@ -313,6 +327,9 @@ class EconomicsMetrics(BaseModel):
         description="Срок окупаемости среди сценариев, которые окупаются в пределах горизонта"
     )
     payback_summary: str = Field(description="Окупаемость одной фразой для интерфейса и PDF")
+    payback_horizons: list[PaybackHorizon] = Field(
+        default_factory=list, description="Простая и дисконтированная окупаемость на 36 и 60 месяцах"
+    )
     probability_loss: float
     risk_level: RiskLevel
     profit_steady_month: MoneyRange

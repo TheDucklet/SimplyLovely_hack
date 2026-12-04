@@ -361,3 +361,31 @@ def test_norms_list_sources_and_parameters() -> None:
 def test_openapi_contract_file_is_current() -> None:
     committed = json.loads(OPENAPI_V2_PATH.read_text(encoding="utf-8"))
     assert committed == v2_schema(), "Обновите контракт: uv run python -m geostart.api.openapi"
+
+
+def test_payback_horizons_extend_past_report_horizon(geo_report: dict) -> None:
+    metrics = geo_report["metrics"]
+    horizons = {item["months"]: item for item in metrics["payback_horizons"]}
+    assert set(horizons) == {36, 60}
+    assert geo_report["horizon_months"] == 36
+    short, long = horizons[36], horizons[60]
+    assert short["share_paid"] == pytest.approx(1 - metrics["probability_no_payback"])
+    assert long["share_paid"] >= short["share_paid"]
+    for item in (short, long):
+        assert item["share_paid_discounted"] <= item["share_paid"]
+
+
+def test_owner_works_removes_one_paid_position() -> None:
+    hired = client.post("/api/v2/economics", json=geo_request(operations={"owner_works": False})).json()
+    owner = client.post("/api/v2/economics", json=geo_request(operations={"owner_works": True})).json()
+    salary = hired["steady_month"]["wages"] - owner["steady_month"]["wages"]
+    names = {item["name"] for item in owner["assumptions"]}
+    assert "Владелец работает сам" in names
+    assert salary > 0
+    assert owner["metrics"]["profit_steady_month"]["p50"] > hired["metrics"]["profit_steady_month"]["p50"]
+
+
+def test_owner_works_keeps_user_staff() -> None:
+    payload = geo_request(operations={"staff_count": 3, "salary_rub_month": 55000, "owner_works": True})
+    body = client.post("/api/v2/economics", json=payload).json()
+    assert body["steady_month"]["wages"] == 3 * 55000

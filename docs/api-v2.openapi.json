@@ -505,6 +505,14 @@
           "npv": {
             "$ref": "#/components/schemas/MoneyRange"
           },
+          "payback_horizons": {
+            "description": "Простая и дисконтированная окупаемость на 36 и 60 месяцах",
+            "items": {
+              "$ref": "#/components/schemas/PaybackHorizon"
+            },
+            "title": "Payback Horizons",
+            "type": "array"
+          },
           "payback_months": {
             "$ref": "#/components/schemas/OptionalRange"
           },
@@ -1458,6 +1466,18 @@
             ],
             "title": "Other Opex Rub Month"
           },
+          "owner_works": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Владелец работает в точке сам и занимает одну ставку, пусто – по исследованию ниши",
+            "title": "Owner Works"
+          },
           "salary_rub_month": {
             "anyOf": [
               {
@@ -1580,6 +1600,43 @@
           "source"
         ],
         "title": "ParameterValue",
+        "type": "object"
+      },
+      "PaybackHorizon": {
+        "properties": {
+          "discounted_payback_months_when_paid": {
+            "$ref": "#/components/schemas/OptionalRange"
+          },
+          "months": {
+            "title": "Months",
+            "type": "integer"
+          },
+          "payback_months_when_paid": {
+            "$ref": "#/components/schemas/OptionalRange"
+          },
+          "share_paid": {
+            "description": "Доля сценариев, окупившихся за срок",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share Paid",
+            "type": "number"
+          },
+          "share_paid_discounted": {
+            "description": "Доля сценариев, окупившихся за срок с учётом ставки дисконтирования",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share Paid Discounted",
+            "type": "number"
+          }
+        },
+        "required": [
+          "months",
+          "share_paid",
+          "share_paid_discounted",
+          "payback_months_when_paid",
+          "discounted_payback_months_when_paid"
+        ],
+        "title": "PaybackHorizon",
         "type": "object"
       },
       "PlanCheck": {

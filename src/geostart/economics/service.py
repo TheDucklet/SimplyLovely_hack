@@ -1,5 +1,5 @@
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -22,12 +22,15 @@ from geostart.economics.credit import (
 from geostart.economics.engine import (
     DEFAULT_ASSET_LIFE_MONTHS,
     MODEL_VERSION,
+    PAYBACK_HORIZONS,
     Metrics,
+    PaybackSamples,
     PlanSettings,
     Projection,
     ScenarioInputs,
     evaluate,
     first_year_taxes,
+    payback_samples,
     project,
     total_taxes,
 )
@@ -77,6 +80,7 @@ from geostart.schemas_v2 import (
     NormValue,
     OptionalRange,
     ParameterValue,
+    PaybackHorizon,
     PlanCheck,
     ProductCondition,
     RegimeOption,
@@ -100,6 +104,7 @@ REJECTED_FLAGS = 2
 PERCENT = 100.0
 FRANCHISE_NAME = "Паушальный взнос"
 MAX_COGS_SHARE = 0.99
+OWNER_STAFF_SHARE = 1.0
 COST_PARAMETERS = {
     "area_m2": ("Площадь помещения", "м²"),
     "staff_count": ("Число сотрудников", "чел."),
@@ -393,9 +398,31 @@ def resolve_demand(context: EconomicContext, request: EconomicsRequest) -> Deman
     return traffic_demand(context, demand, DEFAULT_RUNS)
 
 
+def owner_works_default(context: EconomicContext) -> bool:
+    entry = context.parameters["costs"].get("owner_works")
+    if entry is None:
+        return False
+    value = entry.get("value") if isinstance(entry, Mapping) else entry
+    if not isinstance(value, bool):
+        raise ValueError(f"Поле costs.owner_works ниши {context.niche} должно быть true или false")
+    return value
+
+
+def owner_works_for(context: EconomicContext, choice: bool | None) -> bool:
+    return owner_works_default(context) if choice is None else choice
+
+
 def sampled_costs(
-    context: EconomicContext, runs: int, overrides: Mapping[str, float | None]
+    context: EconomicContext,
+    runs: int,
+    overrides: Mapping[str, float | None],
+    owner_works: bool | None = None,
 ) -> dict[str, np.ndarray]:
+    """Штат исследования задан в полных ставках точки вместе со ставкой владельца.
+
+    Если владелец работает сам, наёмный штат меньше на одну ставку. Штат, который
+    указал пользователь, считается наёмным и не уменьшается.
+    """
     random = generator(COST_SEED_STREAM)
     costs = context.parameters["costs"]
     sampled = {
@@ -404,6 +431,8 @@ def sampled_costs(
         )
         for name in COST_PARAMETERS
     }
+    if owner_works_for(context, owner_works):
+        sampled["staff_count"] = np.maximum(sampled["staff_count"] - OWNER_STAFF_SHARE, 0.0)
     for name, value in overrides.items():
         if value is not None:
             sampled[name] = np.full(runs, float(value))
@@ -418,7 +447,7 @@ def cost_samples(context: EconomicContext, request: EconomicsRequest, runs: int)
         "other_opex_rub": request.operations.other_opex_rub_month,
         "capex_rub": request.investment.capex_rub,
     }
-    return sampled_costs(context, runs, overrides)
+    return sampled_costs(context, runs, overrides, request.operations.owner_works)
 
 
 @dataclass(frozen=True)
@@ -453,6 +482,7 @@ class Calculation:
     warnings: list[str]
     product: CreditProduct | None
     explanation: str
+    paybacks: PaybackSamples | None = None
 
 
 def money_text(value: float) -> str:
@@ -697,6 +727,9 @@ def calculate(
             raise ValueError(f"Режим {REGIME_NAMES[chosen]} недоступен: {reason}")
     plan, result = projections[chosen]
     metrics = evaluate(inputs, plan, result)
+    longest = max(PAYBACK_HORIZONS)
+    extended = result if plan.horizon >= longest else project(inputs, replace(plan, horizon=longest))
+    paybacks = payback_samples(extended, plan.monthly_discount)
     if result.fallback.any() and chosen == Regime.PATENT:
         warnings.append(
             f"В {result.fallback.mean() * PERCENT:.0f}% сценариев выручка или штат выше лимитов патента, "
@@ -741,6 +774,7 @@ def calculate(
         warnings,
         product,
         regime_explanation(chosen, options, automatic),
+        paybacks,
     )
 
 
@@ -769,6 +803,25 @@ def payback_text(months: np.ndarray, horizon: int) -> str:
         return f"Не окупается за {horizon} мес. ни в одном сценарии"
     typical = float(np.median(paid))
     return f"Окупается в {share * PERCENT:.0f}% сценариев за {horizon} мес., обычно за {typical:.0f} мес."
+
+
+def payback_horizons(paybacks: PaybackSamples | None) -> list[PaybackHorizon]:
+    if paybacks is None:
+        return []
+    result = []
+    for horizon in PAYBACK_HORIZONS:
+        simple = np.where(paybacks.simple <= horizon, paybacks.simple, np.nan)
+        discounted = np.where(paybacks.discounted <= horizon, paybacks.discounted, np.nan)
+        result.append(
+            PaybackHorizon(
+                months=horizon,
+                share_paid=paybacks.share_paid(horizon),
+                share_paid_discounted=paybacks.share_paid(horizon, discounted=True),
+                payback_months_when_paid=paid_payback(simple),
+                discounted_payback_months_when_paid=paid_payback(discounted),
+            )
+        )
+    return result
 
 
 def optional(values: np.ndarray, *, missing_high: bool = True) -> OptionalRange:
@@ -823,6 +876,18 @@ def calculation_assumptions(calc: Calculation) -> list[Assumption]:
             continue
         result.append(
             Assumption(name=name, value=float(bounds["p50"]), unit=unit, source=bounds.get("source"))
+        )
+    if request.operations.staff_count is None:
+        owner_entry = context.parameters["costs"].get("owner_works")
+        owner_source = owner_entry.get("source") if isinstance(owner_entry, Mapping) else None
+        works = owner_works_for(context, request.operations.owner_works)
+        result.append(
+            Assumption(
+                name="Владелец работает сам" if works else "Владелец не работает в точке",
+                value="одна ставка штата не оплачивается" if works else "весь штат наёмный",
+                unit="",
+                source=None if request.operations.owner_works is not None else owner_source,
+            )
         )
     if calc.salary_source and context.salary_fallback:
         result.append(
@@ -1094,6 +1159,7 @@ def build_report(calc: Calculation) -> EconomicsReport:
             probability_no_payback=m.probability_no_payback,
             payback_months_when_paid=paid_payback(m.payback_months),
             payback_summary=payback_text(m.payback_months, calc.settings.horizon),
+            payback_horizons=payback_horizons(calc.paybacks),
             probability_loss=m.probability_loss,
             risk_level=risk_level(m.probability_loss),
             profit_steady_month=money(steady["profit"]),

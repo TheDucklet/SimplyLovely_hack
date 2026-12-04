@@ -112,6 +112,14 @@ class Assumption(BaseModel):
     source: str | None
 
 
+class PaybackShare(BaseModel):
+    months: int
+    share_paid: float = Field(ge=0, le=1, description="Доля сценариев, окупившихся за срок")
+    share_paid_discounted: float = Field(
+        ge=0, le=1, description="Доля сценариев, окупившихся за срок с учётом ставки дисконтирования"
+    )
+
+
 class LocationReport(BaseModel):
     city: str
     niche: str
@@ -121,6 +129,9 @@ class LocationReport(BaseModel):
     profit_month_p50: float
     capex_rub_p50: float
     payback_months_p50: float | None
+    payback_horizons: list[PaybackShare] = Field(
+        default_factory=list, description="Доли окупившихся сценариев на 36 и 60 месяцах"
+    )
     risk_level: RiskLevel
     factors: list[Factor]
     competitors: list[NearbyCompetitor]
