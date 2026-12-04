@@ -60,6 +60,8 @@ jobs:
           context: .
           file: docker/${{ matrix.image }}/Dockerfile
           push: ${{ github.event_name != 'pull_request' }}
+          provenance: false
+          sbom: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.image }}
