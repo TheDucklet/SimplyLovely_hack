@@ -167,9 +167,8 @@ const createLiveMap = (() => {
   }
 
   return async function create(container, initialCity, onSelect) {
-    const [style, boundaries] = await Promise.all([
+    const [style] = await Promise.all([
       loadJson('/basemap/style.json'),
-      loadJson('data/boundaries.json'),
       loadScript('vendor/maplibre-gl.js'),
       loadScript('vendor/h3-js.umd.js'),
     ]);
@@ -195,6 +194,7 @@ const createLiveMap = (() => {
       throw error;
     }
     let city;
+    let boundaries = {};
     let selected;
     let popup;
     let items = [];
@@ -234,21 +234,29 @@ const createLiveMap = (() => {
           padding: { top: 0, bottom: 0, left: 0, right: 0 },
         });
     }
+    function showBoundary() {
+      const boundary = boundaries[city.code];
+      map.getSource(boundaryLayer).setData(boundary ?? collection());
+      if (!boundary) return;
+      const [west, south, east, north] = boundary.bbox;
+      map.setMaxBounds([
+        [west - boundsMargin, south - boundsMargin],
+        [east + boundsMargin, north + boundsMargin],
+      ]);
+    }
     function setCity(nextCity) {
       if (city?.code === nextCity.code) return;
       city = nextCity;
-      const boundary = boundaries[city.code];
-      map.getSource(boundaryLayer).setData(boundary ?? collection());
       map.setMaxBounds(null);
       recenter();
-      if (boundary) {
-        const [west, south, east, north] = boundary.bbox;
-        map.setMaxBounds([
-          [west - boundsMargin, south - boundsMargin],
-          [east + boundsMargin, north + boundsMargin],
-        ]);
-      }
+      showBoundary();
     }
+    void loadJson('data/boundaries.json')
+      .catch(() => ({}))
+      .then((data) => {
+        boundaries = data ?? {};
+        if (city) showBoundary();
+      });
     function paint(metric, max, palette, onlyPayback) {
       const subdued = ['get', 'subdued'];
       map.setPaintProperty(cellLayer, 'fill-color', colorFor(metric, max, palette));
@@ -279,19 +287,17 @@ const createLiveMap = (() => {
       data(nextItems, competitors) {
         items = nextItems;
         map.getSource(cellLayer).setData(makeCells(items));
-        map
-          .getSource(competitorLayer)
-          .setData(
-            collection(
-              competitors.map((place) =>
-                feature('Point', [place.lon, place.lat], {
-                  name: place.name,
-                  brand: place.brand,
-                  source: place.source,
-                }),
-              ),
+        map.getSource(competitorLayer).setData(
+          collection(
+            competitors.map((place) =>
+              feature('Point', [place.lon, place.lat], {
+                name: place.name,
+                brand: place.brand,
+                source: place.source,
+              }),
             ),
-          );
+          ),
+        );
       },
       paint,
       paintCompetitors,

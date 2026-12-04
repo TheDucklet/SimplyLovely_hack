@@ -115,6 +115,14 @@ test('Живая карта показывает ячейки, карточку 
       },
     }),
   );
+  let releaseBoundaryResponse!: () => void;
+  const boundaryGate = new Promise<void>((resolve) => {
+    releaseBoundaryResponse = resolve;
+  });
+  await page.route('**/data/boundaries.json', async (route) => {
+    await boundaryGate;
+    await route.fulfill({ status: 404 });
+  });
   const requests: { demand: { source: string; revenue_month?: { p50: number } } }[] = [];
   await page.route('**/api/**', (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -126,11 +134,21 @@ test('Живая карта показывает ячейки, карточку 
     return route.fulfill({ json: responses[path] });
   });
 
-  await page.goto('/');
-  await expect(page.locator('#data-mode')).toHaveText('Живой расчёт');
-  await expect(page.locator('#data-mode')).toBeVisible();
-  await expect(page.locator('#map-loading')).toBeHidden();
   const map = page.locator('#live-map');
+  const boundaryRequest = page.waitForRequest('**/data/boundaries.json');
+  const boundaryResponse = page.waitForResponse('**/data/boundaries.json');
+  try {
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await boundaryRequest;
+    await expect(page.locator('#data-mode')).toHaveText('Живой расчёт');
+    await expect(page.locator('#data-mode')).toBeVisible();
+    await expect(page.locator('#map-loading')).toBeHidden();
+    await expect(map).toHaveAttribute('data-visible-cells', '2');
+  } finally {
+    releaseBoundaryResponse();
+  }
+  expect((await boundaryResponse).status()).toBe(404);
+  await expect(page.locator('#data-mode')).toHaveText('Живой расчёт');
   await expect(map.locator('.maplibregl-canvas')).toBeVisible();
   await expect(map).toHaveAttribute('data-visible-cells', '2');
   await page.getByLabel('Только окупаемые места').check();
