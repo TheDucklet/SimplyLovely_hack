@@ -11,6 +11,7 @@ async function selectAddress(page: Page, query: string): Promise<string> {
 }
 
 test('Главная страница v6 открывает отчёты и скачивает PDF обоих адресов', async ({ page }) => {
+  await page.route('**/api/v1/health', (route) => route.fulfill({ status: 503 }));
   await page.goto('/');
   await expect(page).toHaveTitle('ГеоСтарт · Карта для бизнеса');
   await expect(page.getByRole('button', { name: 'Меню', exact: true })).toBeVisible();
@@ -19,6 +20,9 @@ test('Главная страница v6 открывает отчёты и ск
     'true',
   );
   await expect(page.locator('#map-loading')).toBeHidden();
+  await expect(page.locator('#data-mode')).toHaveText('Снимок данных от 20.11.2026');
+  await expect(page.locator('#data-mode')).toBeVisible();
+  await expect(page.locator('#live-map')).toBeHidden();
 
   const firstAddress = await selectAddress(page, 'Красная площадь');
   await expect(page.locator('#report-title')).toHaveText(firstAddress);
@@ -41,4 +45,134 @@ test('Главная страница v6 открывает отчёты и ск
     const pdf = await readFile(await download.path());
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
   }
+});
+
+const city = { code: 'moscow', name: 'Москва', center: [55.7558, 37.6176], zoom: 11 };
+const address = { address: 'Тверская улица, 7', lat: 55.758287, lon: 37.609908 };
+const profitable = {
+  h3: '8911aa7a2c3ffff',
+  populated: true,
+  revenue_p50: 820000,
+  profit_p50: 41000,
+  payback_months_p50: 31.5,
+};
+const liveReport = {
+  location: address,
+  revenue_month: { p10: 610000, p50: 820000, p90: 1020000 },
+  costs_month: {
+    rent: 85000,
+    payroll: 382000,
+    cogs: 182000,
+    taxes: 45000,
+    other: 12000,
+    total: 706000,
+  },
+  profit_month_p50: 41000,
+  risk_level: 'medium',
+  payback_months_p50: 31.5,
+  capex_rub_p50: 460000,
+  factors: [],
+  competitors: [],
+  assumptions: [],
+};
+
+async function fixture(name: string) {
+  return JSON.parse(await readFile(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
+}
+
+test('Живая карта показывает ячейки, карточку конкурента и пересчитывает сценарий', async ({
+  page,
+}) => {
+  const expectedCompetitor = {
+    name: 'Кофейня у площади',
+    brand: 'Кофе',
+    lat: city.center[0],
+    lon: city.center[1],
+    source: 'osm',
+  };
+  const base = await fixture('economics');
+  const changed = await fixture('economics-plus-ten');
+  const responses: Record<string, unknown> = {
+    '/api/v1/health': { status: 'ok', mode: 'data', data_version: '2026-12-03' },
+    '/api/v1/cities': [city],
+    '/api/v1/hexes': {
+      items: [
+        profitable,
+        { ...profitable, h3: '8911aa7a2d3ffff', profit_p50: -14000, payback_months_p50: null },
+        { ...profitable, h3: '8911aa7a2c7ffff', populated: false },
+      ],
+    },
+    '/api/v1/competitors': [expectedCompetitor],
+    '/api/v1/search': [address],
+    '/api/v1/report': liveReport,
+  };
+  await page.route('**/basemap/style.json', (route) =>
+    route.fulfill({
+      json: {
+        version: 8,
+        sources: {},
+        layers: [{ id: 'background', type: 'background' }],
+      },
+    }),
+  );
+  let releaseBoundaryResponse!: () => void;
+  const boundaryGate = new Promise<void>((resolve) => {
+    releaseBoundaryResponse = resolve;
+  });
+  await page.route('**/data/boundaries.json', async (route) => {
+    await boundaryGate;
+    await route.fulfill({ status: 404 });
+  });
+  const requests: { demand: { source: string; revenue_month?: { p50: number } } }[] = [];
+  await page.route('**/api/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v2/economics') {
+      const request = route.request().postDataJSON();
+      requests.push(request);
+      return route.fulfill({ json: request.demand.source === 'revenue' ? changed : base });
+    }
+    return route.fulfill({ json: responses[path] });
+  });
+
+  const map = page.locator('#live-map');
+  const boundaryRequest = page.waitForRequest('**/data/boundaries.json');
+  const boundaryResponse = page.waitForResponse('**/data/boundaries.json');
+  try {
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await boundaryRequest;
+    await expect(page.locator('#data-mode')).toHaveText('Живой расчёт');
+    await expect(page.locator('#data-mode')).toBeVisible();
+    await expect(page.locator('#map-loading')).toBeHidden();
+    await expect(map).toHaveAttribute('data-visible-cells', '2');
+  } finally {
+    releaseBoundaryResponse();
+  }
+  expect((await boundaryResponse).status()).toBe(404);
+  await expect(page.locator('#data-mode')).toHaveText('Живой расчёт');
+  await expect(map.locator('.maplibregl-canvas')).toBeVisible();
+  await expect(map).toHaveAttribute('data-visible-cells', '2');
+  await page.getByLabel('Только окупаемые места').check();
+  await expect(map).toHaveAttribute('data-visible-cells', '1');
+  await page.getByRole('button', { name: 'Конкуренты', exact: true }).click();
+  const box = (await map.boundingBox())!;
+  await expect(async () => {
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.getByRole('heading', { name: expectedCompetitor.name })).toBeVisible({
+      timeout: 500,
+    });
+  }).toPass({ timeout: 6000 });
+  await expect(page.getByText('Бренд · Кофе')).toBeVisible();
+  await expect(page.getByText('Источник · OpenStreetMap')).toBeVisible();
+
+  await selectAddress(page, address.address);
+  await expect(page.locator('#report-title')).toHaveText(address.address);
+  await page.locator('#tab-finance').click();
+  await page.getByText('Что если', { exact: true }).click();
+  await page.getByLabel('Изменение среднего чека, %').fill('10');
+  await page.getByRole('button', { name: 'Рассчитать сценарий' }).click();
+  await expect(page.locator('#scenario-status')).toContainText('Выручка изменилась');
+  expect(requests.map(({ demand }) => demand.source)).toEqual(['geostart', 'revenue']);
+  expect(requests[1].demand.revenue_month?.p50).toBeCloseTo(
+    base.demand.revenue_steady_month.p50 * 1.1,
+  );
 });

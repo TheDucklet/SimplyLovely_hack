@@ -16,6 +16,7 @@ const reportView = (() => {
   let comparing = false;
   let activePane = 'summary';
   let loaders;
+  let editRevision = 0;
 
   function set(id, text) { byId(id).textContent = text; }
 
@@ -91,16 +92,58 @@ const reportView = (() => {
     }
   }
 
+  function economicsRequest(point, premises) {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    return {city: point.city, niche: point.niche,
+      demand: {source: 'geostart', lat: point.lat, lon: point.lon}, premises,
+      horizon_months: 36, start_year: start.getFullYear(), start_month: start.getMonth() + 1};
+  }
+
+  async function fetchLive(point, premises = {}) {
+    const request = economicsRequest(point, premises);
+    const [report, finance] = await Promise.allSettled([
+      geostartApi.report(point.city, point.niche, point.lat, point.lon, premises), geostartApi.economics(request),
+    ]);
+    return {request, detail: report.status === 'fulfilled' ? report.value : null,
+      economics: finance.status === 'fulfilled' ? finance.value : null,
+      errors: [report, finance].filter(({status}) => status === 'rejected').map(({reason}) => reason.message)};
+  }
+
+  function economicsCosts(steady) {
+    const costs = {rent: steady.rent, payroll: steady.wages + steady.payroll_contributions,
+      cogs: steady.cogs, taxes: steady.tax + steady.vat + steady.owner_contributions, other: steady.other};
+    return {...costs, total: Object.values(costs).reduce((sum, amount) => sum + amount, 0)};
+  }
+
   function getMetrics(record) {
     const data = record.detail;
+    if (record.economics) {
+      const {demand, metrics, investment, steady_month: steady} = record.economics;
+      return {revenue: demand.revenue_steady_month.p50, profit: metrics.profit_steady_month.p50,
+        payback: metrics.payback_months.p50, capex: investment.capex, costs: economicsCosts(steady)};
+    }
     if (!data) return {revenue: record.revenue, payback: record.payback, profit: record.profit};
-    if (!record.terms) return {revenue: data.revenue_month.p50, payback: data.payback_months_p50,
+    if (!record.terms || record.point) return {revenue: data.revenue_month.p50, payback: data.payback_months_p50,
       profit: data.profit_month_p50, capex: data.capex_rub_p50, costs: data.costs_month};
     const rent = record.terms.area * record.terms.rate;
     const delta = rent - data.costs_month.rent;
     const profit = data.profit_month_p50 - delta;
     return {revenue: data.revenue_month.p50, payback: profit > 0 ? Math.ceil(data.capex_rub_p50 / profit) : null,
       profit, capex: data.capex_rub_p50, costs: {...data.costs_month, rent, total: data.costs_month.total + delta}};
+  }
+
+  function displayEconomics(record) {
+    const economics = record.scenario ?? record.economics;
+    byId('live-economics').hidden = !economics;
+    if (!economics) return;
+    const {demand, metrics, credit, horizon_months: horizon, tax} = economics;
+    rows('economics-list', [
+      ['Горизонт расчёта', `${horizon} мес.`], ['Выручка в месяц', rubles(demand.revenue_steady_month.p50)],
+      ['Прибыль в месяц', rubles(metrics.profit_steady_month.p50)], ['Дисконтированный результат (NPV)', rubles(metrics.npv.p50)],
+      ['Окупаемость', months(metrics.payback_months.p50)], ['Налоговый режим', tax.name],
+      ...(credit.amount > 0 ? [['Первый платёж по кредиту', rubles(credit.first_payment)]] : []),
+    ]);
   }
 
   function display(record) {
@@ -115,29 +158,43 @@ const reportView = (() => {
     set('report-profit', rubles(result.profit));
     byId('report-profit').classList.toggle('loss', result.profit < 0);
     set('report-payback', months(result.payback));
-    byId('revenue-range').hidden = !data;
-    byId('report-risk').hidden = !data;
+    const forecast = data?.revenue_month ?? record.economics?.demand.revenue_steady_month;
+    const risk = record.economics?.metrics.risk_level ?? data?.risk_level;
+    byId('revenue-range').hidden = !forecast;
+    byId('report-risk').hidden = !risk;
     byId('limited-note').hidden = data?.origin !== 'map';
-    for (const tab of tabs) tab.disabled = tab.dataset.reportTab !== 'summary' && !data;
+    for (const tab of tabs) {
+      const type = tab.dataset.reportTab;
+      tab.disabled = type !== 'summary' && !(data || ((type === 'finance' || type === 'forecast') && record.economics));
+    }
+    const errors = [...new Set(record.errors ?? [])].join(' ');
+    set('report-data-status', errors);
+    byId('report-data-status').hidden = !errors;
     byId('area').value = record.terms?.area ?? '';
     byId('rent').value = record.terms?.rate ?? '';
     set('finance-status', '');
-    if (!data) return;
-    const {p10, p50, p90} = data.revenue_month;
+    set('scenario-status', '');
+    byId('check-change').value = '';
+    displayEconomics(record);
+    if (!forecast) return;
+    const {p10, p50, p90} = forecast;
     set('revenue-low', `От ${rubles(p10)}`);
     set('revenue-high', `До ${rubles(p90)}`);
     byId('revenue-range').style.setProperty('--median', `${p90 > p10 ? (p50 - p10) / (p90 - p10) * 100 : 50}%`);
     for (const row of forecastRows) {
-      const value = data.revenue_month[row.dataset.percentile];
+      const value = forecast[row.dataset.percentile];
       row.querySelector('strong').textContent = rubles(value);
       row.style.setProperty('--forecast-width', `${p90 > 0 ? (value / p90) * 100 : 0}%`);
     }
-    byId('report-risk').dataset.level = data.risk_level;
-    set('report-risk', risks[data.risk_level]);
+    byId('report-risk').dataset.level = risk ?? '';
+    set('report-risk', risks[risk] ?? '');
     rows('cost-list', Object.entries(costNames).map(([key, title]) => [title, rubles(result.costs[key])]));
     set('total-cost', rubles(result.costs.total));
     rows('finance-list', [['Прибыль в месяц', rubles(result.profit)],
       ['Капитальные затраты', rubles(result.capex)], ['Окупаемость', months(result.payback)]]);
+    byId('area').placeholder = data?.assumptions.find((item) => item.name === 'Площадь помещения')?.value ?? 'По модели';
+    byId('rent').placeholder = data?.assumptions.find((item) => item.name === 'Ставка аренды района')?.value ?? 'По модели';
+    if (!data) return;
     const mapCell = data.origin === 'map';
     set('factor-heading', mapCell ? 'Показатели ячейки' : 'Что влияет на выручку');
     details('factor-list', mapCell
@@ -149,8 +206,6 @@ const reportView = (() => {
       : data.assumptions.map(({name, value, unit, source}) => [name,
         [typeof value === 'number' ? distanceFormat.format(value) : value, {share: 'доля', rub: '₽'}[unit] ?? unit].filter(Boolean).join(' ') || 'Источник',
         source]));
-    byId('area').placeholder = data.assumptions.find((item) => item.name === 'Площадь помещения')?.value ?? 'По модели';
-    byId('rent').placeholder = data.assumptions.find((item) => item.name === 'Ставка аренды района')?.value ?? 'По модели';
   }
 
   function updateComparison() {
@@ -169,8 +224,10 @@ const reportView = (() => {
   }
 
   function open(record, focusHeading = true) {
-    const detail = reportData[record.city]?.[record.niche]?.[record.detailAddress] ?? record.detail;
-    record = {...record, detail};
+    if (!record.point) {
+      const detail = reportData[record.city]?.[record.niche]?.[record.detailAddress] ?? record.detail;
+      record = {...record, detail};
+    }
     panel.hidden = false;
     frame.classList.add('has-report');
     if (comparing && first?.city === record.city && first?.niche === record.niche) {
@@ -222,7 +279,9 @@ const reportView = (() => {
         {text: 'Черновик бизнес-плана', bold: true, fontSize: 25, margin: [0, 0, 0, 12]},
         {text: [`${record.name || 'Адрес не найден'} · ${record.cityName} · ${record.nicheName}`, addressNote(record) ? `\n${addressNote(record)}` : ''], margin: [0, 0, 0, 20]},
         {table: {widths: ['*', 'auto'], body}, layout: 'lightHorizontalLines'},
-        {text: record.terms ? 'Предварительный пересчёт аренды. Остальные параметры сохранены из исходной модели.' : 'Демонстрационный расчёт ГеоСтарта. Оценки ориентировочные.', color: '#475c53', fontSize: 10, margin: [0, 18, 0, 0]},
+        {text: record.point ? 'Живой расчёт ГеоСтарта. Оценки ориентировочные.' : record.terms ?
+          'Предварительный пересчёт аренды. Остальные параметры сохранены из исходной модели.' :
+          'Демонстрационный расчёт ГеоСтарта. Оценки ориентировочные.', color: '#475c53', fontSize: 10, margin: [0, 18, 0, 0]},
       ];
       if (data) content.splice(4, 0, {text: 'Расходы по статьям', bold: true, margin: [0, 16, 0, 5]},
         {table: {widths: ['*', 'auto'], body: Object.entries(costNames).map(([key, title]) => [title, rubles(snapshot.costs[key])])}, layout: 'lightHorizontalLines'});
@@ -235,17 +294,61 @@ const reportView = (() => {
   }
 
   for (const tab of tabs) tab.addEventListener('click', () => showPane(tab.dataset.reportTab));
-  byId('finance-form').addEventListener('submit', (event) => {
+  byId('finance-form').addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (!first?.detail) return;
+    if (!first?.detail && !first?.economics) return;
     const area = byId('area').valueAsNumber;
     const rate = byId('rent').valueAsNumber;
-    if (Number.isNaN(area) && Number.isNaN(rate)) first.terms = null;
-    else if (!(area > 0 && rate > 0)) { set('finance-status', 'Укажи площадь и ставку аренды.'); return; }
-    else first.terms = {area, rate};
+    let terms = null;
+    if (!Number.isNaN(area) || !Number.isNaN(rate)) {
+      if (!(area > 0 && rate > 0)) { set('finance-status', 'Укажи площадь и ставку аренды.'); return; }
+      terms = {area, rate};
+    }
+    const record = first;
+    if (record.point) {
+      const editId = ++editRevision;
+      set('finance-status', 'Пересчитываем финансовую модель…');
+      const live = await fetchLive(record.point, terms ? {area_m2: area, rent_rub_m2_month: rate} : {});
+      if (first !== record || editId !== editRevision) return;
+      if (!live.economics) { set('finance-status', live.errors.join(' ')); return; }
+      Object.assign(record, live, {scenario: null});
+    }
+    record.terms = terms;
     display(first);
     if (comparing) updateComparison();
     set('finance-status', first.terms ? 'Аренда и связанные показатели пересчитаны.' : 'Восстановлены значения модели.');
+  });
+  byId('what-if-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const record = first;
+    if (!record?.economics) return;
+    const editId = ++editRevision;
+    const change = byId('check-change').valueAsNumber;
+    const base = record.economics.demand.revenue_steady_month;
+    const revenue = Object.fromEntries(Object.entries(base).map(([key, value]) => [key, value * (1 + change / 100)]));
+    const premises = {...record.request.premises};
+    for (const [field, label] of [['area_m2', 'Площадь помещения'], ['rent_rub_m2_month', 'Ставка аренды района']]) {
+      const value = record.detail?.assumptions.find((item) => item.name === label)?.value;
+      if (premises[field] == null && typeof value === 'number' && value > 0) premises[field] = value;
+    }
+    set('scenario-status', 'Пересчитываем сценарий…');
+    try {
+      const scenario = await geostartApi.economics({...record.request, premises,
+        demand: {source: 'revenue', revenue_month: revenue, provider: 'Сценарий изменения среднего чека'}});
+      if (first !== record || editId !== editRevision) return;
+      record.scenario = scenario;
+      displayEconomics(record);
+      set('scenario-status', `Выручка изменилась с ${rubles(base.p50)} до ${rubles(record.scenario.demand.revenue_steady_month.p50)}.`);
+    } catch (error) {
+      if (first === record && editId === editRevision) set('scenario-status', error.message);
+    }
+  });
+  byId('what-if-form').addEventListener('reset', () => {
+    if (!first?.economics) return;
+    editRevision += 1;
+    first.scenario = null;
+    displayEconomics(first);
+    set('scenario-status', 'Восстановлен исходный расчёт.');
   });
   byId('compare-action').addEventListener('click', () => {
     if (!first) return;
@@ -264,5 +367,5 @@ const reportView = (() => {
   byId('download-action').addEventListener('click', (event) => download(first, event.currentTarget));
   byId('export-first').addEventListener('click', (event) => download(first, event.currentTarget));
   byId('export-second').addEventListener('click', (event) => download(second, event.currentTarget));
-  return {open, close};
+  return {open, close, fetchLive};
 })();
