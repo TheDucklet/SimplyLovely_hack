@@ -113,6 +113,7 @@ docker compose -f compose.demo.yml up -d --build --wait
 | [docs/nikita-completion.md](docs/nikita-completion.md) | состав и ограничения перенесённых материалов Никиты |
 | [docs/auth.md](docs/auth.md) | вход через OIDC, роли, заглушка единого входа и журнал обращений |
 | [docs/integration.md](docs/integration.md) | схема интеграции с ВТБ Бизнес, геоплатформой и CRM |
+| [docs/pilot-and-scaling.md](docs/pilot-and-scaling.md) | пилот и масштабирование, ресурсы, стоимость подключения города и ниши, дорожная карта 2027, страны дочерних банков ВТБ |
 | [docs/explanations.md](docs/explanations.md) | безопасное пояснение отчёта локальной языковой моделью |
 | [docs/product/](docs/product/README.md) | проблема, рынок, конкуренты, метрики, доказательства по гипотезам, опрос и план пилота (материалы Никиты) |
 | [docs/demo.md](docs/demo.md) | демо-стенд в Docker, запуск и работа без интернета |
