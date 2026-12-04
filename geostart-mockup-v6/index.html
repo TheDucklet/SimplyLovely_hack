@@ -21,10 +21,14 @@
   <link rel="stylesheet" href="atlas.css">
   <link rel="stylesheet" href="selectors.css">
   <link rel="stylesheet" href="mobile.css">
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="live-map.css">
   <script>document.documentElement.classList.add('m-enter'); setTimeout(() => document.documentElement.classList.add('m-enter-done'), 700);</script>
   <script src="preview-motion.js" defer></script>
   <script src="catalog.js" defer></script>
   <script src="selectors.js" defer></script>
+  <script src="api.js" defer></script>
+  <script src="live-map.js" defer></script>
   <script src="report-data.js" defer></script>
   <script src="report.js" defer></script>
   <script src="app.js" defer></script>
@@ -79,6 +83,7 @@
           </button>
         </nav>
       </div>
+      <p class="data-mode" id="data-mode" role="status" hidden></p>
     </header>
 
     <main id="map" aria-label="Карта прогноза">
@@ -88,16 +93,21 @@
       <h1 class="sr-only">Карта оценки места для бизнеса</h1>
       <div id="map-stage" class="map-stage" data-moment="cursor-spotlight" tabindex="0" role="region" aria-label="Карта участков. Перемещение стрелками, выбор центрального участка клавишей Enter.">
         <canvas id="map-canvas" aria-hidden="true"></canvas>
-        <img id="map-still" class="map-still" src="moscow.webp" width="1792" height="1120" alt="" aria-hidden="true">
+        <div id="live-map" class="live-map" hidden></div>
       </div>
       <output id="map-value" class="map-value" aria-hidden="true" hidden></output>
       <p id="map-loading" class="map-loading" role="status">Загружаем карту…</p>
-      <button class="competitors" type="button" id="competitor-toggle" aria-pressed="false" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9c0 4-6 9-6 9s-6-5-6-9a6 6 0 1 1 12 0Z"/><circle cx="12" cy="9" r="1.8"/></svg><span>Конкуренты</span></button>
+      <p id="map-message" class="map-message" role="status" hidden></p>
+      <div class="competitors map-layers" role="group" aria-label="Слои карты">
+        <button type="button" id="competitor-toggle" aria-pressed="false" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9c0 4-6 9-6 9s-6-5-6-9a6 6 0 1 1 12 0Z"/><circle cx="12" cy="9" r="1.8"/></svg><span>Конкуренты</span></button>
+        <label id="payback-control" hidden><input id="only-payback" type="checkbox"> Только окупаемые места</label>
+      </div>
       <div class="legend" aria-label="Легенда карты">
         <div class="legend-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 8 4-8 4-8-4Zm-8 8 8 4 8-4M4 16l8 4 8-4"/></svg><p id="legend-title">Прибыль в месяц</p></div>
         <div class="legend-scale" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div class="legend-labels"><span id="legend-low">0 ₽</span><span id="legend-mid"></span><span id="legend-high"></span></div>
         <div class="legend-extra" id="legend-extra"><i aria-hidden="true"></i><span id="legend-extra-text">Убыток</span></div>
+        <p class="legend-population" id="legend-population" hidden>Территории без жителей и рабочих мест не показаны.</p>
       </div>
       <div class="map-tools" role="group" aria-label="Масштаб карты">
         <button type="button" id="zoom-in" aria-label="Приблизить карту" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
@@ -119,6 +129,7 @@
           <button type="button" id="tab-sources" data-report-tab="sources" aria-controls="sources-pane" aria-pressed="false">Источники</button>
         </div>
         <div class="report-body" id="report-body">
+          <p class="report-note" id="report-data-status" role="status" hidden></p>
           <section id="summary-pane" aria-labelledby="tab-summary">
             <div class="revenue-tile">
               <div class="revenue-top"><span>Выручка в месяц</span><span class="risk" id="report-risk"></span></div>
@@ -149,6 +160,19 @@
             <p class="report-note" id="finance-status" role="status"></p>
             <section class="report-section"><h3>Расходы в месяц</h3><table class="detail-table"><tbody id="cost-list"></tbody><tfoot><tr><th scope="row">Итого</th><td id="total-cost"></td></tr></tfoot></table></section>
             <section class="report-section"><h3>Прибыль и окупаемость</h3><table class="detail-table"><tbody id="finance-list"></tbody></table></section>
+            <section class="report-section" id="live-economics" hidden>
+              <h3>Финансовая модель</h3>
+              <table class="detail-table"><tbody id="economics-list"></tbody></table>
+              <details id="what-if">
+                <summary>Что если</summary>
+                <form id="what-if-form">
+                  <label>Изменение среднего чека, %<input id="check-change" type="number" min="-99" max="100" step="0.1" required></label>
+                  <button class="outline-action" type="submit">Рассчитать сценарий</button>
+                  <button class="outline-action" type="reset">Вернуть исходный расчёт</button>
+                </form>
+                <p class="report-note" id="scenario-status" role="status"></p>
+              </details>
+            </section>
           </section>
           <section id="factors-pane" aria-labelledby="tab-factors" hidden>
             <h3 id="factor-heading">Что влияет на выручку</h3>

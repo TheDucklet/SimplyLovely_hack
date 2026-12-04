@@ -13,6 +13,10 @@ const info = find('#info');
 const mapValue = find('#map-value');
 const competitorToggle = find('#competitor-toggle');
 const mapLoading = find('#map-loading');
+const liveContainer = find('#live-map');
+const dataMode = find('#data-mode');
+const onlyPayback = find('#only-payback');
+const mapMessage = find('#map-message');
 const money = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 0});
 const ramp = ['#f4323d', '#fa603b', '#ff8b2b', '#ffc337', '#edda38', '#9bd944', '#17cd4e'];
 const lossColor = '#bc606d';
@@ -23,6 +27,8 @@ const baseWidth = 1792;
 const baseHeight = 1120;
 const mobileViewport = window.matchMedia('(max-width: 650px)');
 const touchMapMargin = 1.30;
+const snapshotDate = '20.11.2026';
+const maxSuggestions = 7;
 const backgrounds = new Map();
 const requests = new Map();
 const nearbyByCity = new Map();
@@ -46,6 +52,10 @@ let results = [];
 let active = -1;
 let trigger = null;
 let frameId;
+let liveMap;
+let liveCities;
+let pointRevision = 0;
+let searchRevision = 0;
 
 function city() { return current?.geometry; }
 function cells() { return current?.cells ?? []; }
@@ -94,6 +104,7 @@ async function nearbyCompetitors({city, niche, cellIndex}) {
 }
 
 async function loadSelection(keepPoint = false) {
+  if (liveMap) return loadLiveSelection(keepPoint);
   const id = ++revision;
   const cityCode = citySelect.value;
   const nicheCode = nicheSelect.value;
@@ -138,6 +149,52 @@ async function loadSelection(keepPoint = false) {
   }
 }
 
+function showMapMessage(message = '') {
+  mapMessage.textContent = message;
+  mapMessage.hidden = !message;
+}
+
+async function loadLiveSelection(keepPoint) {
+  const loadId = ++revision;
+  const cityCode = citySelect.value;
+  const nicheCode = nicheSelect.value;
+  const point = keepPoint ? selected : null;
+  closeSuggestions();
+  closeReport();
+  mapLoading.hidden = false;
+  mapLoading.textContent = 'Загружаем карту…';
+  stage.setAttribute('aria-busy', 'true');
+  const [scores, places] = await Promise.allSettled([
+    geostartApi.hexes(cityCode, nicheCode), geostartApi.competitors(cityCode, nicheCode),
+  ]);
+  if (loadId !== revision) return false;
+  try {
+    if (scores.status === 'rejected') throw scores.reason;
+    const geometry = liveCities.get(cityCode);
+    if (!geometry) throw new Error('В текущих данных нет выбранного города.');
+    const items = scores.value.items;
+    const populated = items.filter((cell) => cell.populated);
+    const competitors = places.status === 'fulfilled' ? places.value : [];
+    current = {cityCode, nicheCode, geometry, competitors,
+      competitorsError: places.status === 'rejected' ? places.reason.message : '',
+      maxProfit: Math.max(0, ...populated.map(({profit_p50}) => profit_p50)),
+      maxRevenue: Math.max(0, ...populated.map(({revenue_p50}) => revenue_p50))};
+    liveMap.setCity(geometry);
+    liveMap.data(items, competitors);
+    liveMap.paintCompetitors(showCompetitors);
+    configureLayer();
+    mapLoading.hidden = true;
+    if (showCompetitors) showMapMessage(current.competitorsError);
+    if (point) void chooseLive(point);
+    return true;
+  } catch (error) {
+    mapLoading.textContent = error.message;
+    return false;
+  } finally {
+    if (loadId === revision) stage.setAttribute('aria-busy', 'false');
+  }
+}
+
 function rankCell(cell, mode, limit) {
   if (mode === 'payback') return cell[5] == null ? outsideRamp : Math.round((cell[3] - 1) * (ramp.length - 1) / 4);
   const amount = cell[mode === 'profit' ? 6 : 4];
@@ -153,18 +210,21 @@ function cellLabel(cell) {
 
 function configureLayer() {
   if (!current) return;
-  const {hex} = city();
-  paths = Array.from({length: ramp.length + 1}, () => new Path2D());
   const limit = maximum();
-  for (const cell of cells()) {
-    const [x, y] = cell;
-    const path = paths[rankCell(cell, metric, limit)];
-    hex.forEach(([dx, dy], index) => {
-      const vertices = [x + dx * .98, y + dy * .98];
-      if (index === 0) path.moveTo(...vertices);
-      else path.lineTo(...vertices);
-    });
-    path.closePath();
+  if (liveMap) liveMap.paint(metric, limit, {ramp, lossColor, noPaybackColor}, onlyPayback.checked);
+  else {
+    const {hex} = city();
+    paths = Array.from({length: ramp.length + 1}, () => new Path2D());
+    for (const cell of cells()) {
+      const [x, y] = cell;
+      const path = paths[rankCell(cell, metric, limit)];
+      hex.forEach(([dx, dy], index) => {
+        const vertices = [x + dx * .98, y + dy * .98];
+        if (index === 0) path.moveTo(...vertices);
+        else path.lineTo(...vertices);
+      });
+      path.closePath();
+    }
   }
   document.querySelectorAll('.legend-scale i').forEach((item, index) => {
     item.style.setProperty('--segment', ramp[index]);
@@ -176,7 +236,8 @@ function configureLayer() {
   find('#legend-extra').hidden = metric === 'revenue';
   find('#legend-extra').style.setProperty('--legend-other', metric === 'payback' ? noPaybackColor : lossColor);
   find('#legend-extra-text').textContent = metric === 'payback' ? 'Не окупается' : 'Убыток';
-  competitorToggle.title = `Объектов на карте: ${money.format(city().competitorCounts[current.nicheCode])}`;
+  const competitorCount = liveMap ? current.competitors.length : city().competitorCounts[current.nicheCode];
+  competitorToggle.title = `Объектов на карте · ${money.format(competitorCount)}`;
   mapValue.hidden = true;
   redraw();
 }
@@ -206,7 +267,6 @@ function draw() {
     ctx.drawImage(image, 0, 0, baseWidth, baseHeight);
     ctx.fillStyle = '#f4f7fa30';
     ctx.fillRect(0, 0, baseWidth, baseHeight);
-    find('#map-still').hidden = true;
   }
   for (const outline of city().outline) {
     ctx.beginPath();
@@ -272,7 +332,7 @@ function draw() {
 }
 
 function redraw() {
-  if (!frameId) frameId = requestAnimationFrame(() => { frameId = 0; draw(); });
+  if (!liveMap && !frameId) frameId = requestAnimationFrame(() => { frameId = 0; draw(); });
 }
 
 function closest(x, y, limit) {
@@ -318,6 +378,29 @@ function choose(x,y,name,focusReport = true) {
   redraw();
 }
 
+async function chooseLive({lat, lon, name}, focusReport = true) {
+  if (!current || !mapLoading.hidden) return;
+  const pointId = ++pointRevision;
+  const {cityCode, nicheCode} = current;
+  const reportPoint = {city: cityCode, niche: nicheCode, lat, lon};
+  const narrow = mobileViewport.matches;
+  selected = {lat, lon, name};
+  liveMap.setSelected(selected, narrow ? undefined : [-Math.min(190, stage.clientWidth / 6), 0]);
+  showMapMessage('Загружаем отчёт и финансовую модель…');
+  const result = await reportView.fetchLive(reportPoint);
+  if (pointId !== pointRevision) return;
+  if (!result.detail && !result.economics) {
+    showMapMessage(result.errors.join(' '));
+    return;
+  }
+  showMapMessage();
+  const addressName = name || result.detail?.location.address;
+  selected.name = addressName;
+  reportView.open({...result, point: reportPoint, name: addressName, city: cityCode, cityName: city().name,
+    niche: nicheCode, nicheName: nicheSelect.selectedOptions[0].textContent}, focusReport);
+  if (narrow) liveMap.setSelected(selected, [0, -stage.clientHeight / 4]);
+}
+
 function cellReport(cell) {
   const [p10, p90, rent, payroll, cogs, taxes, other, total, capex, risk, nearby, residents, workers, stops, metro] = cell.slice(7);
   return {
@@ -333,7 +416,14 @@ function cellReport(cell) {
   };
 }
 
-function closeReport() { selected = null; reportView.close(); redraw(); }
+function closeReport() {
+  pointRevision += 1;
+  selected = null;
+  liveMap?.setSelected(null);
+  showMapMessage();
+  reportView.close();
+  redraw();
+}
 
 function centerPoint(x, y, fractionX, fractionY, minZoom) {
   view.zoom = Math.max(view.zoom, minZoom);
@@ -374,16 +464,30 @@ function openMenu(open) {
 }
 
 function closeSuggestions() {
+  searchRevision += 1;
+  results = [];
   address.setAttribute('aria-expanded', 'false');
   address.removeAttribute('aria-activedescendant');
   suggestions.hidden = true;
   active = -1;
 }
 
-function showSuggestions() {
+async function showSuggestions() {
   if (!current || !mapLoading.hidden) return;
-  const query = address.value.trim().toLocaleLowerCase('ru');
-  results = city().addresses.filter(([name]) => name.toLocaleLowerCase('ru').includes(query)).slice(0, 7);
+  const query = address.value.trim();
+  if (liveMap && query.length < 2) { closeSuggestions(); return; }
+  const searchId = ++searchRevision;
+  results = [];
+  let matches;
+  let errorMessage;
+  try {
+    matches = liveMap ? await geostartApi.search(query, current.cityCode) :
+      city().addresses.filter(([name]) => name.toLocaleLowerCase('ru').includes(query.toLocaleLowerCase('ru')));
+  } catch (error) {
+    errorMessage = error.message;
+  }
+  if (searchId !== searchRevision) return;
+  results = (matches ?? []).slice(0, maxSuggestions);
   suggestions.replaceChildren();
   active = -1;
   for (const [index, row] of results.entries()) {
@@ -393,20 +497,29 @@ function showSuggestions() {
     item.tabIndex = -1;
     item.setAttribute('role', 'option');
     item.setAttribute('aria-selected', 'false');
-    item.textContent = row[0];
+    item.textContent = liveMap ? row.address : row[0];
     item.addEventListener('click', () => selectAddress(row));
     suggestions.append(item);
   }
   if (!results.length) {
     const message = document.createElement('p');
-    message.textContent = 'В макете этот адрес недоступен. Можно выбрать участок на карте.';
+    message.textContent = errorMessage ?? (liveMap ? 'Адрес не найден. Можно выбрать участок на карте.' :
+      'В снимке этот адрес недоступен. Можно выбрать участок на карте.');
     suggestions.append(message);
   }
   suggestions.hidden = false;
   address.setAttribute('aria-expanded', 'true');
 }
 
-function selectAddress([name, x, y], focusReport = true) {
+function selectAddress(result, focusReport = true) {
+  if (liveMap) {
+    address.value = result.address;
+    closeSuggestions();
+    address.blur();
+    void chooseLive({lat: result.lat, lon: result.lon, name: result.address}, focusReport);
+    return;
+  }
+  const [name, x, y] = result;
   address.value = name;
   closeSuggestions();
   address.blur();
@@ -487,6 +600,12 @@ canvas.addEventListener('wheel', (e) => {
   zoom(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX - rect.left, e.clientY - rect.top);
 }, {passive: false});
 stage.addEventListener('keydown', (e) => {
+  if (liveMap) {
+    if (e.target !== stage) return;
+    if (e.key === 'Enter') { e.preventDefault(); liveMap.centerSelection(); }
+    else if (liveMap.panBy(e.key)) e.preventDefault();
+    return;
+  }
   const motion = {ArrowLeft: [42,0], ArrowRight: [-42,0], ArrowUp: [0,42], ArrowDown: [0,-42]};
   if (e.key in motion) {
     e.preventDefault();
@@ -497,17 +616,24 @@ stage.addEventListener('keydown', (e) => {
   }
 });
 
-find('#zoom-in').addEventListener('click', () => zoom(1.22));
-find('#zoom-out').addEventListener('click', () => zoom(1 / 1.22));
-find('#recenter').addEventListener('click', resetCamera);
+find('#zoom-in').addEventListener('click', () => liveMap ? liveMap.zoom(1) : zoom(1.22));
+find('#zoom-out').addEventListener('click', () => liveMap ? liveMap.zoom(-1) : zoom(1 / 1.22));
+find('#recenter').addEventListener('click', () => liveMap ? liveMap.recenter() : resetCamera());
+onlyPayback.addEventListener('change', configureLayer);
 function toggleCompetitors() {
   showCompetitors = !showCompetitors;
   competitorToggle.setAttribute('aria-pressed', String(showCompetitors));
+  if (liveMap) {
+    liveMap.paintCompetitors(showCompetitors);
+    showMapMessage(showCompetitors ? current.competitorsError : '');
+    return;
+  }
   redraw();
 }
 
 competitorToggle.addEventListener('click', async () => {
   if (!current) return;
+  if (liveMap) { toggleCompetitors(); return; }
   const code = current.cityCode;
   if (window.previewCompetitors[code]) { toggleCompetitors(); return; }
   competitorToggle.disabled = true;
@@ -541,19 +667,19 @@ document.querySelectorAll('[data-dialog]').forEach((button) => button.addEventLi
 info.addEventListener('close', () => trigger?.focus());
 address.addEventListener('focus', showSuggestions);
 address.addEventListener('input', showSuggestions);
-address.addEventListener('keydown', (e) => {
+address.addEventListener('keydown', async (e) => {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   e.preventDefault();
-  if (suggestions.hidden) showSuggestions();
+  if (suggestions.hidden) await showSuggestions();
   if (results.length === 0) return;
   active = active < 0 && e.key === 'ArrowUp' ? results.length - 1 : (active + (e.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length;
   const resultId = `suggestion-${active}`;
   address.setAttribute('aria-activedescendant', resultId);
   for (const result of suggestions.querySelectorAll('button')) result.setAttribute('aria-selected', String(result.id === resultId));
 });
-find('#search-form').addEventListener('submit', (e) => {
+find('#search-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (suggestions.hidden) showSuggestions();
+  if (suggestions.hidden || !results.length) await showSuggestions();
   if (results.length) selectAddress(results[Math.max(active,0)]);
 });
 document.addEventListener('pointerdown', (e) => {
@@ -565,11 +691,40 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || info.open) return;
   if (!suggestions.hidden) closeSuggestions();
   else if (!menu.hidden) { openMenu(false); menuButton.focus(); }
-  else if (!report.hidden) closeReport();
+  else if (!report.hidden || !mapMessage.hidden) closeReport();
 });
-new ResizeObserver(() => { keepMapInFrame(); redraw(); }).observe(stage);
-loadSelection().then((ready) => {
-  if (ready && (location.hash === '#report' || document.body.dataset.preview === 'report') && city().addresses.length) {
+new ResizeObserver(() => { if (!liveMap) { keepMapInFrame(); redraw(); } }).observe(stage);
+
+async function startMap() {
+  try {
+    const health = await geostartApi.health();
+    if (health.status !== 'ok') throw new Error('Проверка API завершилась ошибкой.');
+    const locations = await geostartApi.cities();
+    liveCities = new Map(locations.map((location) => [location.code, location]));
+    const initialCity = liveCities.get(citySelect.value) ?? locations[0];
+    if (!initialCity) throw new Error('Нет данных о городах.');
+    canvas.hidden = true;
+    liveContainer.hidden = false;
+    liveMap = await createLiveMap(liveContainer, initialCity, chooseLive);
+    dataMode.textContent = 'Живой расчёт';
+    dataMode.dataset.mode = 'live';
+    find('#legend-population').hidden = false;
+    find('#payback-control').hidden = false;
+  } catch (error) {
+    liveContainer.hidden = true;
+    canvas.hidden = false;
+    dataMode.textContent = `Снимок данных от ${snapshotDate}`;
+    dataMode.dataset.mode = 'snapshot';
+    if (error.status === 401) dataMode.textContent += ` · ${error.message}`;
+  }
+  dataMode.hidden = false;
+  const ready = await loadSelection();
+  if (!ready || (location.hash !== '#report' && document.body.dataset.preview !== 'report')) return;
+  if (liveMap) {
+    liveMap.centerSelection();
+  } else if (city().addresses.length) {
     selectAddress(city().addresses[0], false);
   }
-});
+}
+
+void startMap();
