@@ -167,6 +167,9 @@ test('Живая карта показывает ячейки, карточку 
   await selectAddress(page, address.address);
   await expect(page.locator('#report-title')).toHaveText(address.address);
   await page.locator('#tab-finance').click();
+  await expect(page.locator('#economics-list')).toContainText('Окупится за 36 мес.24% сценариев');
+  await expect(page.locator('#economics-list')).toContainText('Окупится за 60 мес.47% сценариев');
+  await expect(page.locator('#cost-note')).toContainText('Расходы типичного сценария');
   await page.getByText('Что если', { exact: true }).click();
   await page.getByLabel('Изменение среднего чека, %').fill('10');
   await page.getByRole('button', { name: 'Рассчитать сценарий' }).click();

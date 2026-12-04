@@ -477,6 +477,23 @@ class Metrics:
         return float(np.mean(self.steady["profit"] < 0))
 
 
+def typical_scenario(*samples: np.ndarray) -> int:
+    """Сценарий, ближайший к медиане сразу по всем показателям.
+
+    Отклонение считается в рангах, поэтому масштаб показателей не важен. Выбор только
+    по медиане NPV давал сценарий с выручкой и расходами далеко от медиан, и таблица
+    расходов типичного месяца не сходилась с медианой выручки и прибыли.
+    """
+    runs = len(samples[0])
+    if runs == 1:
+        return 0
+    distance = np.zeros(runs)
+    for values in samples:
+        ranks = np.argsort(np.argsort(values, kind="stable"), kind="stable") / (runs - 1)
+        distance += np.abs(ranks - 0.5)
+    return int(np.argmin(distance))
+
+
 def evaluate(inputs: ScenarioInputs, settings: PlanSettings, projection: Projection) -> Metrics:
     rate = settings.monthly_discount
     flows = projection.operating_cash
@@ -493,7 +510,6 @@ def evaluate(inputs: ScenarioInputs, settings: PlanSettings, projection: Project
         flows, projection.interest + projection.principal, settings.loan_terms.term_months
     )
     npv = project_npv(projection, rate)
-    order = np.argsort(npv, kind="stable")
     return Metrics(
         npv=npv,
         irr_annual=irr_annual(projection),
@@ -507,7 +523,7 @@ def evaluate(inputs: ScenarioInputs, settings: PlanSettings, projection: Project
         dscr_monthly=monthly_dscr(flows, projection.interest + projection.principal),
         first_profit_month=first_month(projection.net_profit > 0),
         max_loan=max_loan(steady["profit"] * MONTHS_PER_YEAR, settings.loan_terms, settings.dscr_threshold),
-        representative=int(order[len(order) // 2]),
+        representative=typical_scenario(npv, steady["revenue"], steady["profit"]),
     )
 
 
