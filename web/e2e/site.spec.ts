@@ -179,3 +179,113 @@ test('Живая карта показывает ячейки, карточку 
     base.demand.revenue_steady_month.p50 * 1.1,
   );
 });
+
+test('Кредитный специалист проверяет бизнес-план заёмщика', async ({ page }) => {
+  const base = await fixture('economics');
+  const check = await fixture('credit-check');
+  const products = await fixture('credit-products');
+  const responses: Record<string, unknown> = {
+    '/api/v1/health': { status: 'ok', mode: 'data', data_version: '2026-12-03' },
+    '/api/v1/cities': [city],
+    '/api/v1/hexes': { items: [profitable] },
+    '/api/v1/competitors': [],
+    '/api/v1/search': [address],
+    '/api/v1/report': liveReport,
+    '/api/v2/economics': base,
+    '/api/v2/credit-products': products,
+    '/api/auth/me': {
+      mode: 'oidc',
+      name: 'Кредитный специалист',
+      roles: ['credit_officer'],
+      permissions: ['credit_check', 'location_report', 'view_map'],
+      logout_url: '/api/auth/logout',
+    },
+  };
+  await page.route('**/basemap/style.json', (route) =>
+    route.fulfill({
+      json: {
+        version: 8,
+        sources: {},
+        layers: [{ id: 'background', type: 'background' }],
+      },
+    }),
+  );
+  let plan: { economics: { city: string }; plan: Record<string, unknown> } | undefined;
+  await page.route('**/api/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v2/credit-check') {
+      plan = route.request().postDataJSON();
+      return route.fulfill({ json: check });
+    }
+    return route.fulfill({ json: responses[path] });
+  });
+
+  await page.goto('/');
+  await expect(page.locator('#data-mode')).toHaveText('Живой расчёт');
+  await page.getByRole('button', { name: 'Меню', exact: true }).click();
+  await expect(page.getByRole('link', { name: /Выйти · Кредитный специалист/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await selectAddress(page, address.address);
+  await page.getByRole('button', { name: 'Проверить заявку на кредит' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Проверка бизнес-плана' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Выручка в месяц, ₽').fill('920000');
+  await dialog.getByLabel('Вложения, ₽').fill('3200000');
+  await dialog.getByLabel('Окупаемость, мес.').fill('30');
+  await dialog.getByLabel('Сумма, ₽').fill('100000');
+  await dialog.getByLabel('Продукт').selectOption('vtb_express');
+  await dialog.getByLabel('Ставка, % годовых').fill('26');
+  await dialog.getByRole('button', { name: 'Проверить план' }).click();
+
+  await expect(dialog.locator('#credit-verdict')).toHaveText('План не подтверждается моделью');
+  await expect(dialog.locator('#credit-checks tr')).toHaveCount(3);
+  await expect(dialog.locator('#credit-loan')).toContainText('Сценарии с DSCR не ниже 1,25');
+  await expect(dialog.locator('#credit-loan')).toContainText('38,0%');
+  expect(plan?.economics.city).toBe('moscow');
+  expect(plan?.plan).toMatchObject({
+    revenue_month_rub: 920000,
+    capex_rub: 3200000,
+    payback_months: 30,
+    loan_amount_rub: 100000,
+    product: 'vtb_express',
+    rate_annual: 0.26,
+    business_age_months: 0,
+  });
+});
+
+test('Гость видит вход для сотрудника банка без проверки заявки', async ({ page }) => {
+  await page.route('**/basemap/style.json', (route) =>
+    route.fulfill({
+      json: {
+        version: 8,
+        sources: {},
+        layers: [{ id: 'background', type: 'background' }],
+      },
+    }),
+  );
+  const responses: Record<string, unknown> = {
+    '/api/v1/health': { status: 'ok', mode: 'data', data_version: '2026-12-03' },
+    '/api/v1/cities': [city],
+    '/api/v1/hexes': { items: [profitable] },
+    '/api/v1/competitors': [],
+    '/api/auth/me': {
+      mode: 'oidc',
+      name: 'Гость',
+      roles: ['guest'],
+      permissions: ['location_report', 'view_map'],
+      logout_url: null,
+    },
+  };
+  await page.route('**/api/**', (route) =>
+    route.fulfill({ json: responses[new URL(route.request().url()).pathname] }),
+  );
+  await page.goto('/');
+  await expect(page.locator('#data-mode')).toHaveText('Живой расчёт');
+  await page.getByRole('button', { name: 'Меню', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Вход для сотрудника банка' })).toHaveAttribute(
+    'href',
+    '/api/auth/login?next=/',
+  );
+  await expect(page.locator('#credit-action')).toBeHidden();
+});

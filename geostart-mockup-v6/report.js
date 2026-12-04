@@ -377,5 +377,5 @@ const reportView = (() => {
   byId('download-action').addEventListener('click', (event) => download(first, event.currentTarget));
   byId('export-first').addEventListener('click', (event) => download(first, event.currentTarget));
   byId('export-second').addEventListener('click', (event) => download(second, event.currentTarget));
-  return {open, close, fetchLive};
+  return {open, close, fetchLive, current: () => first};
 })();
