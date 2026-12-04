@@ -121,7 +121,8 @@ const reportView = (() => {
     if (record.economics) {
       const {demand, metrics, investment, steady_month: steady} = record.economics;
       return {revenue: demand.revenue_steady_month.p50, profit: metrics.profit_steady_month.p50,
-        payback: metrics.payback_months.p50, capex: investment.capex, costs: economicsCosts(steady)};
+        payback: metrics.payback_months.p50, capex: investment.capex, costs: economicsCosts(steady),
+        typical: {revenue: steady.revenue, profit: steady.profit}};
     }
     if (!data) return {revenue: record.revenue, payback: record.payback, profit: record.profit};
     if (!record.terms || record.point) return {revenue: data.revenue_month.p50, payback: data.payback_months_p50,
@@ -133,6 +134,11 @@ const reportView = (() => {
       profit, capex: data.capex_rub_p50, costs: {...data.costs_month, rent, total: data.costs_month.total + delta}};
   }
 
+  function paybackRows(horizons = []) {
+    return horizons.map(({months: horizon, share_paid: share}) =>
+      [`Окупится за ${horizon} мес.`, `${Math.round(share * 100)}% сценариев`]);
+  }
+
   function displayEconomics(record) {
     const economics = record.scenario ?? record.economics;
     byId('live-economics').hidden = !economics;
@@ -141,7 +147,8 @@ const reportView = (() => {
     rows('economics-list', [
       ['Горизонт расчёта', `${horizon} мес.`], ['Выручка в месяц', rubles(demand.revenue_steady_month.p50)],
       ['Прибыль в месяц', rubles(metrics.profit_steady_month.p50)], ['Дисконтированный результат (NPV)', rubles(metrics.npv.p50)],
-      ['Окупаемость', months(metrics.payback_months.p50)], ['Налоговый режим', tax.name],
+      ['Окупаемость', months(metrics.payback_months.p50)], ...paybackRows(metrics.payback_horizons),
+      ['Налоговый режим', tax.name],
       ...(credit.amount > 0 ? [['Первый платёж по кредиту', rubles(credit.first_payment)]] : []),
     ]);
   }
@@ -190,6 +197,9 @@ const reportView = (() => {
     set('report-risk', risks[risk] ?? '');
     rows('cost-list', Object.entries(costNames).map(([key, title]) => [title, rubles(result.costs[key])]));
     set('total-cost', rubles(result.costs.total));
+    set('cost-note', result.typical ? `Расходы типичного сценария · выручка ${rubles(result.typical.revenue)}, ` +
+      `прибыль ${rubles(result.typical.profit)}. Сверху показаны медианы по всем сценариям.` : '');
+    byId('cost-note').hidden = !result.typical;
     rows('finance-list', [['Прибыль в месяц', rubles(result.profit)],
       ['Капитальные затраты', rubles(result.capex)], ['Окупаемость', months(result.payback)]]);
     byId('area').placeholder = data?.assumptions.find((item) => item.name === 'Площадь помещения')?.value ?? 'По модели';

@@ -204,7 +204,39 @@
       "p50": 21.4,
       "p90": 34.0
     },
-    "payback_summary": "Окупается в 31% сценариев за 36 мес., обычно за 21 мес."
+    "payback_summary": "Окупается в 31% сценариев за 36 мес., обычно за 21 мес.",
+    "payback_horizons": [
+      {
+        "months": 36,
+        "share_paid": 0.31,
+        "share_paid_discounted": 0.25,
+        "payback_months_when_paid": {
+          "p10": 15.0,
+          "p50": 26.0,
+          "p90": 34.0
+        },
+        "discounted_payback_months_when_paid": {
+          "p10": 18.0,
+          "p50": 30.0,
+          "p90": 35.0
+        }
+      },
+      {
+        "months": 60,
+        "share_paid": 0.55,
+        "share_paid_discounted": 0.45,
+        "payback_months_when_paid": {
+          "p10": 17.0,
+          "p50": 35.0,
+          "p90": 55.0
+        },
+        "discounted_payback_months_when_paid": {
+          "p10": 20.0,
+          "p50": 41.0,
+          "p90": 58.0
+        }
+      }
+    ]
   },
   "credit": {
     "product": null,
