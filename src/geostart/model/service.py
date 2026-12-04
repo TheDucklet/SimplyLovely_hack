@@ -48,6 +48,7 @@ from geostart.schemas import (
     MoneyRange,
     MonthlyCosts,
     NearbyCompetitor,
+    PaybackShare,
     ReportLocation,
 )
 from geostart.settings import storage_mode
@@ -558,6 +559,14 @@ def evaluate_location(
     components["total"] = sum(components.values())
     profit_p50 = float(np.median(finance.profits[:, candidate_index]))
     payback_p50 = float(finance.payback_p50()[candidate_index])
+    payback_shares = [
+        PaybackShare(
+            months=horizon,
+            share_paid=float(simple[candidate_index]),
+            share_paid_discounted=float(discounted[candidate_index]),
+        )
+        for horizon, (simple, discounted) in finance.paid_shares().items()
+    ]
     selected = inputs.competitors.loc[inputs.competitors["niche"].eq(niche)].reset_index(drop=True)
     nearby = nearby_indices(features.iloc[[candidate_index]], inputs.competitors, niche)[0]
     center = np.array(h3.cell_to_latlng(cell))
@@ -704,6 +713,7 @@ def evaluate_location(
         profit_month_p50=profit_p50,
         capex_rub_p50=capex_p50,
         payback_months_p50=None if np.isnan(payback_p50) else payback_p50,
+        payback_horizons=payback_shares,
         risk_level=str(risk_levels(finance.profits)[candidate_index]),
         factors=factors,
         competitors=competitor_reports,

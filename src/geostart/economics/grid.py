@@ -2,7 +2,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from geostart.economics.engine import PlanSettings, ScenarioInputs, steady_year
+from geostart.economics.engine import PAYBACK_HORIZONS, PlanSettings, ScenarioInputs, steady_year
+from geostart.economics.norms import MONTHS_PER_YEAR
 from geostart.economics.service import (
     MAX_COGS_SHARE,
     EconomicContext,
@@ -16,7 +17,7 @@ from geostart.economics.taxes import LegalForm, PatentCost, Regime, patent_cost,
 
 LOAD_FIELDS = ("main_tax", "owner_tax", "vat", "contributions")
 HORIZON_MONTHS = 36
-HORIZON_YEARS = HORIZON_MONTHS // 12
+HORIZON_YEARS = HORIZON_MONTHS // MONTHS_PER_YEAR
 
 
 @dataclass(frozen=True)
@@ -35,11 +36,37 @@ class GridFinance:
     investment: np.ndarray
     regimes: np.ndarray
     ramp_lag_months: float
+    discount_monthly: float = 0.0
+
+    def payback_months(self, *, discounted: bool = False) -> np.ndarray:
+        """Срок окупаемости каждого сценария при прибыли установившегося года.
+
+        Дисконтированный срок – число месяцев, за которое приведённая стоимость
+        постоянной прибыли покрывает вложения. К обоим срокам добавляется
+        отставание выхода на план.
+        """
+        months = np.full(self.profits.shape, np.inf)
+        rate = self.discount_monthly
+        if not discounted or rate <= 0:
+            np.divide(self.investment, self.profits, out=months, where=self.profits > 0)
+        else:
+            ratio = np.full(self.profits.shape, np.inf)
+            np.divide(self.investment * rate, self.profits, out=ratio, where=self.profits > 0)
+            reachable = ratio < 1
+            months[reachable] = -np.log1p(-ratio[reachable]) / np.log1p(rate)
+        return months + self.ramp_lag_months
+
+    def paid_share(self, horizon: int, *, discounted: bool = False) -> np.ndarray:
+        return np.mean(self.payback_months(discounted=discounted) <= horizon, axis=0)
+
+    def paid_shares(self) -> dict[int, tuple[np.ndarray, np.ndarray]]:
+        return {
+            horizon: (self.paid_share(horizon), self.paid_share(horizon, discounted=True))
+            for horizon in PAYBACK_HORIZONS
+        }
 
     def payback_p50(self) -> np.ndarray:
-        months = np.full(self.profits.shape, np.inf)
-        np.divide(self.investment, self.profits, out=months, where=self.profits > 0)
-        months = months + self.ramp_lag_months
+        months = self.payback_months()
         months[months > HORIZON_MONTHS] = np.inf
         result = np.median(months, axis=0)
         result[~np.isfinite(result)] = np.nan
@@ -176,4 +203,5 @@ def grid_finance(
         investment=inputs.investment.reshape(runs, cells),
         regimes=np.array([regimes[index].value for index in chosen]),
         ramp_lag_months=float(sum(1.0 - share for share in niche_norms.series("ramp_up_share"))),
+        discount_monthly=(1.0 + context.norms.discount_rate()) ** (1.0 / MONTHS_PER_YEAR) - 1.0,
     )

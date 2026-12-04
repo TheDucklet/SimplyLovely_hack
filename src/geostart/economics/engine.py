@@ -415,6 +415,28 @@ def payback(cumulative: np.ndarray, flows: np.ndarray) -> np.ndarray:
     return np.where(found, index + np.clip(fraction, 0.0, 1.0), np.nan)
 
 
+PAYBACK_HORIZONS = (36, 60)
+
+
+@dataclass(frozen=True)
+class PaybackSamples:
+    simple: np.ndarray
+    discounted: np.ndarray
+
+    def share_paid(self, horizon: int, *, discounted: bool = False) -> float:
+        months = self.discounted if discounted else self.simple
+        return float(np.mean(np.isfinite(months) & (months <= horizon)))
+
+
+def payback_samples(projection: Projection, rate_monthly: float) -> PaybackSamples:
+    flows = projection.operating_cash
+    discounted = flows * discount_factors(rate_monthly, flows.shape[1])
+    return PaybackSamples(
+        simple=payback(projection.cumulative_project_cash, flows),
+        discounted=payback(np.cumsum(discounted, axis=1) - projection.investment[:, None], discounted),
+    )
+
+
 def first_month(condition: np.ndarray) -> np.ndarray:
     found = condition.any(axis=1)
     return np.where(found, np.argmax(condition, axis=1) + 1.0, np.nan)
@@ -458,7 +480,7 @@ class Metrics:
 def evaluate(inputs: ScenarioInputs, settings: PlanSettings, projection: Projection) -> Metrics:
     rate = settings.monthly_discount
     flows = projection.operating_cash
-    discounted = flows * discount_factors(rate, settings.horizon)
+    paybacks = payback_samples(projection, rate)
     steady = steady_year(inputs, settings, inputs.revenue_steady)
     break_even = break_even_revenue(inputs, settings)
     safety = np.divide(
@@ -475,10 +497,8 @@ def evaluate(inputs: ScenarioInputs, settings: PlanSettings, projection: Project
     return Metrics(
         npv=npv,
         irr_annual=irr_annual(projection),
-        payback_months=payback(projection.cumulative_project_cash, flows),
-        discounted_payback_months=payback(
-            np.cumsum(discounted, axis=1) - projection.investment[:, None], discounted
-        ),
+        payback_months=paybacks.simple,
+        discounted_payback_months=paybacks.discounted,
         steady=steady,
         break_even_revenue=break_even,
         safety_margin=safety,

@@ -483,3 +483,46 @@ def test_payback_text_reports_share_and_typical_month() -> None:
     assert payback_text(months, 36) == "Окупается в 50% сценариев за 36 мес., обычно за 15 мес."
     assert payback_text(np.array([np.nan, np.nan]), 36) == "Не окупается за 36 мес. ни в одном сценарии"
     assert paid_payback(np.array([np.nan])).p50 is None
+
+
+def test_payback_samples_count_shares_within_horizon(taxes: dict) -> None:
+    from geostart.economics.engine import payback_samples
+
+    inputs = flat_inputs()
+    settings = flat_settings(taxes, horizon=60, discount_rate=0.2)
+    paybacks = payback_samples(project(inputs, settings), settings.monthly_discount)
+    assert (paybacks.discounted > paybacks.simple).all()
+    simple = float(paybacks.simple[0])
+    assert paybacks.share_paid(int(simple)) == 0.0
+    assert paybacks.share_paid(int(simple) + 1) == 1.0
+    assert paybacks.share_paid(60, discounted=True) <= paybacks.share_paid(60)
+
+
+def test_grid_discounted_payback_matches_annuity() -> None:
+    from geostart.economics.grid import GridFinance
+
+    profits = np.array([[100_000.0, -5_000.0]])
+    investment = np.array([[2_000_000.0, 2_000_000.0]])
+    zeros = np.zeros_like(profits)
+    finance = GridFinance(
+        *(zeros,) * 6,
+        profits=profits,
+        capex=investment,
+        contributions=zeros,
+        usn_taxes=zeros,
+        vat=zeros,
+        investment=investment,
+        regimes=np.array(["usn_income_6"] * 2),
+        ramp_lag_months=2.0,
+        discount_monthly=0.015,
+    )
+    simple = finance.payback_months()
+    discounted = finance.payback_months(discounted=True)
+    assert simple[0, 0] == pytest.approx(22.0)
+    rate = 0.015
+    months = discounted[0, 0] - 2.0
+    assert 100_000 * (1 - (1 + rate) ** -months) / rate == pytest.approx(2_000_000)
+    assert np.isinf(simple[0, 1]) and np.isinf(discounted[0, 1])
+    shares = finance.paid_shares()
+    assert shares[36][0].tolist() == [1.0, 0.0]
+    assert shares[36][1].tolist() == [1.0, 0.0]
