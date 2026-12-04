@@ -33,7 +33,7 @@
 2. На компьютере капитана из корня клона собирается комплект файлов и копируется на сервер вместе с архивом данных:
 
 ```
-git archive -o geostart-vps.tar HEAD compose.vps.yml docker/caddy docker/web/nginx.vps.conf scripts/deploy_stand.sh scripts/setup_vps.sh scripts/check_stand.py .env.example
+git archive -o geostart-vps.tar HEAD compose.vps.yml docker/caddy docker/web/nginx.vps.conf scripts/deploy_stand.sh scripts/setup_vps.sh scripts/check_stand.py .env.vps.example
 scp geostart-vps.tar geostart_data_<версия>.zip geostart_data_<версия>.zip.sha256 root@<IP>:/root/
 ```
 
@@ -52,11 +52,11 @@ chown geostart:geostart /home/geostart/geostart-vps.tar /home/geostart/geostart_
 
 ```
 cd ~/geostart && tar -xf ~/geostart-vps.tar
-cp .env.example .env
+cp .env.vps.example .env
 nano .env
 ```
 
-В `.env` заполняются `GEOSTART_DOMAIN` (домен без https://), `GEOSTART_ACME_EMAIL` (почта для Let's Encrypt), `GEOSTART_UID` и `GEOSTART_GID` (вывод `id -u` и `id -g`).
+В `.env` заполняются `GEOSTART_DOMAIN` (домен без https://), `GEOSTART_ACME_EMAIL` (почта для Let's Encrypt), `GEOSTART_UID` и `GEOSTART_GID` (вывод `id -u` и `id -g`). Остальные строки `.env.vps.example` включают вход OIDC с заглушкой и гостевой доступ. Общий `.env.example` для сервера не подходит, в нём значения для разработки с выключенным входом, которые перекрывают настройки `compose.vps.yml`.
 
 5. Вход в реестр выполняется один раз токеном GitHub с правом `read:packages`, токен создаёт и вводит капитан:
 
@@ -67,8 +67,10 @@ docker login ghcr.io -u <логин GitHub>
 6. Выкладка:
 
 ```
-bash scripts/deploy_stand.sh --tag main --data ~/geostart_data_<версия>.zip
+bash scripts/deploy_stand.sh --tag sha-<коммит> --data ~/geostart_data_<версия>.zip
 ```
+
+Тег `sha-<первые 7 знаков коммита main>` надёжнее тега `main`: 4 декабря тег `main` в реестре указывал на удалённый индекс образа после шага `prune`, и загрузка по нему не проходила. С PR #74 образы публикуются без attestation, и тег `main` снова пригоден после следующих сборок. После выкладки по тегу `sha-` его стоит записать в `GEOSTART_API_IMAGE` и `GEOSTART_WEB_IMAGE` в `.env`, чтобы ручной `docker compose up` запускал те же образы.
 
 ## Проверка
 
