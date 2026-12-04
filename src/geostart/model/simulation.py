@@ -13,7 +13,7 @@ from geostart.model.demand import (
 
 
 def simulate_revenues(
-    model: DemandModel, samples: pd.DataFrame, candidate_index: int | None = None
+    model: DemandModel, samples: pd.DataFrame, candidate_index: int | None = None, *, limited: bool = True
 ) -> np.ndarray:
     max_walk = float(samples.max_walk_distance_m.max())
     if max_walk > model.max_distance_m:
@@ -75,12 +75,26 @@ def simulate_revenues(
         shares = np.divide(
             candidate_weights, denominators, out=np.zeros_like(candidate_weights), where=denominators > 0
         )
-        captured = cell_demand(model.features, model.niche, parameters)[candidate_origins] * shares
+        captured = (
+            cell_demand(model.features, model.niche, parameters)[candidate_origins]
+            * shares
+            * model.revenue_scale
+        )
         if candidate_index is None:
             results[run] = np.bincount(candidate_destinations, weights=captured, minlength=size)
         else:
             results[run, 0] = np.bincount(np.zeros(len(captured), dtype=int), weights=captured, minlength=1)[
                 0
             ]
-        results[run] = limit_revenue(results[run], model.niche, parameters)
+        if limited:
+            results[run] = limit_revenue(results[run], model.niche, parameters)
     return results
+
+
+def revenue_limits(model: DemandModel, samples: pd.DataFrame) -> np.ndarray:
+    return np.array(
+        [
+            float(limit_revenue(np.array([np.inf]), model.niche, parameters)[0])
+            for parameters in samples.to_dict("records")
+        ]
+    )

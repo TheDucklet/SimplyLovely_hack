@@ -17,7 +17,14 @@ from geostart.config import load_cities, load_niches
 from geostart.model import evaluate_location, score_city
 from geostart.model.__main__ import main
 from geostart.model.demand import limit_revenue
-from geostart.model.service import city_context, input_revision, load_inputs, rent_multipliers
+from geostart.model.service import (
+    MAX_REVENUE_SCALE,
+    MIN_REVENUE_SCALE,
+    city_context,
+    input_revision,
+    load_inputs,
+    rent_multipliers,
+)
 from geostart.model.simulation import simulate_revenues
 from geostart.pipeline.fixtures import write_fixtures
 from geostart.schemas import LocationReport
@@ -312,3 +319,58 @@ def test_competition_factor_matches_removing_colocated_point(model_data: Path) -
     alone = evaluate_location("tula", "coffee", lat, lon)
     assert crowded.revenue_month.p50 < alone.revenue_month.p50
     assert factor.effect_rub == pytest.approx(crowded.revenue_month.p50 - alone.revenue_month.p50)
+
+
+def place_competitors(directory: Path, niche: str, count: int) -> None:
+    features = pd.read_parquet(directory / "hex_features.parquet")
+    competitors = pd.read_parquet(directory / "competitors.parquet")
+    quiet = features.assign(people=features.residents + features.workers).sort_values("people")
+    cells = quiet.h3.iloc[:count]
+    rows = pd.DataFrame(
+        {
+            "poi_id": [f"calibration-{index}" for index in range(count)],
+            "niche": niche,
+            "name": [f"Точка {index}" for index in range(count)],
+            "brand": pd.NA,
+            "lat": [h3.cell_to_latlng(cell)[0] for cell in cells],
+            "lon": [h3.cell_to_latlng(cell)[1] for cell in cells],
+            "h3": cells.to_numpy(),
+            "source": "osm",
+            "seats": pd.NA,
+        }
+    ).astype(competitors.dtypes.to_dict())
+    pd.concat([competitors, rows], ignore_index=True).to_parquet(
+        directory / "competitors.parquet", index=False
+    )
+
+
+def test_revenue_calibration_matches_benchmark_and_keeps_ranking(model_data: Path) -> None:
+    directory = model_data / "processed" / "tula"
+    features = pd.read_parquet(directory / "hex_features.parquet")
+    features[["residents", "workers"]] = features[["residents", "workers"]] / 50
+    features.to_parquet(directory / "hex_features.parquet", index=False)
+    place_competitors(directory, "coffee", 8)
+    base_p50 = city_context("tula", "coffee").calibration.model_p50
+    path = settings.research_dir() / "niche_params" / "coffee.yaml"
+    parameters = yaml.safe_load(path.read_text(encoding="utf-8"))
+    parameters["benchmarks"]["revenue_rub_month_tula"]["p50"] = round(base_p50 * 1.5)
+    path.write_text(yaml.safe_dump(parameters, allow_unicode=True), encoding="utf-8")
+    context = city_context("tula", "coffee")
+    calibration = context.calibration
+    assert calibration.occupied_cells == 8
+    assert calibration.model_p50 is not None
+    base = np.median(simulate_revenues(context.model, context.samples), axis=0)
+    scaled = np.median(simulate_revenues(context.scaled_model, context.samples), axis=0)
+    occupied = context.inputs.features.h3.isin(set(context.inputs.competitors.h3)).to_numpy()
+    assert MIN_REVENUE_SCALE < calibration.scale < MAX_REVENUE_SCALE
+    assert np.median(scaled[occupied]) == pytest.approx(calibration.benchmark_p50, rel=0.03)
+    assert pd.Series(scaled).rank().corr(pd.Series(base).rank()) > 0.99
+    report = evaluate_location("tula", "coffee", *h3.cell_to_latlng(context.inputs.features.h3.iloc[0]))
+    names = {item.name for item in report.assumptions}
+    assert "Калибровка уровня выручки" in names
+
+
+def test_revenue_calibration_is_skipped_without_points(model_data: Path) -> None:
+    calibration = city_context("tula", "coffee").calibration
+    assert calibration.scale == 1.0
+    assert calibration.model_p50 is None

@@ -309,6 +309,10 @@ class EconomicsMetrics(BaseModel):
     discounted_payback_months: OptionalRange
     first_profit_month: OptionalRange
     probability_no_payback: float
+    payback_months_when_paid: OptionalRange = Field(
+        description="Срок окупаемости среди сценариев, которые окупаются в пределах горизонта"
+    )
+    payback_summary: str = Field(description="Окупаемость одной фразой для интерфейса и PDF")
     probability_loss: float
     risk_level: RiskLevel
     profit_steady_month: MoneyRange

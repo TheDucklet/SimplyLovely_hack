@@ -209,6 +209,7 @@ class DemandModel:
     distances: np.ndarray
     attraction: np.ndarray
     max_distance_m: float
+    revenue_scale: float = 1.0
 
     @cached_property
     def kind(self) -> DemandKind:

@@ -755,6 +755,22 @@ def money(values: np.ndarray) -> MoneyRange:
     return MoneyRange(p10=p10, p50=p50, p90=p90)
 
 
+def paid_payback(months: np.ndarray) -> OptionalRange:
+    paid = months[np.isfinite(months)]
+    if not len(paid):
+        return OptionalRange(p10=None, p50=None, p90=None)
+    return optional(paid)
+
+
+def payback_text(months: np.ndarray, horizon: int) -> str:
+    paid = months[np.isfinite(months)]
+    share = len(paid) / len(months) if len(months) else 0.0
+    if not len(paid):
+        return f"Не окупается за {horizon} мес. ни в одном сценарии"
+    typical = float(np.median(paid))
+    return f"Окупается в {share * PERCENT:.0f}% сценариев за {horizon} мес., обычно за {typical:.0f} мес."
+
+
 def optional(values: np.ndarray, *, missing_high: bool = True) -> OptionalRange:
     p10, p50, p90 = optional_summary(values, missing_high=missing_high)
     return OptionalRange(p10=p10, p50=p50, p90=p90)
@@ -1076,6 +1092,8 @@ def build_report(calc: Calculation) -> EconomicsReport:
             discounted_payback_months=optional(m.discounted_payback_months),
             first_profit_month=optional(m.first_profit_month),
             probability_no_payback=m.probability_no_payback,
+            payback_months_when_paid=paid_payback(m.payback_months),
+            payback_summary=payback_text(m.payback_months, calc.settings.horizon),
             probability_loss=m.probability_loss,
             risk_level=risk_level(m.probability_loss),
             profit_steady_month=money(steady["profit"]),
