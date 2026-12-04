@@ -710,6 +710,7 @@ async function startMap() {
     dataMode.dataset.mode = 'live';
     find('#legend-population').hidden = false;
     find('#payback-control').hidden = false;
+    void creditView.init();
   } catch (error) {
     liveContainer.hidden = true;
     canvas.hidden = false;

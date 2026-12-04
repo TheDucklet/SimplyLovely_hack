@@ -1,0 +1,131 @@
+.report-actions .credit-action {
+  grid-column: 1 / -1;
+}
+.popover a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 45px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 14px;
+  text-decoration: none;
+}
+.popover a svg {
+  width: 20px;
+  height: 20px;
+  color: var(--blue);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.popover a:hover {
+  background: #edf2fc;
+  color: #294eb0;
+}
+.credit-dialog {
+  width: min(640px, calc(100% - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+.credit-dialog .dialog-head {
+  align-items: flex-start;
+}
+.credit-dialog .credit-place {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+.credit-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+.credit-form fieldset {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.credit-form legend {
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.credit-form label {
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.credit-form input,
+.credit-form select {
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--field, #fff);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.credit-form .credit-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.credit-form .solid-action {
+  grid-column: 1 / -1;
+}
+.credit-result {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+}
+.credit-dialog .credit-verdict {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 800;
+}
+.credit-verdict[data-verdict='confirmed'] {
+  background: #e3f4e6;
+}
+.credit-verdict[data-verdict='needs_review'] {
+  background: #fff4d6;
+}
+.credit-verdict[data-verdict='not_confirmed'] {
+  background: #fbe3e3;
+}
+.credit-checks th,
+.credit-checks td {
+  font-size: 12px;
+}
+.credit-checks thead th {
+  color: var(--muted);
+  font-weight: 700;
+  text-align: left;
+}
+.credit-checks tr[data-risk='true'] .credit-place-cell {
+  color: #b3261e;
+  font-weight: 700;
+}
+.credit-dialog .credit-summary {
+  margin: 0;
+  padding-left: 18px;
+}
+.credit-dialog .credit-summary li {
+  font-size: 13px;
+}
+@media (max-width: 650px) {
+  .credit-form {
+    grid-template-columns: 1fr;
+  }
+}

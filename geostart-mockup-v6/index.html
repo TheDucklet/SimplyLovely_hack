@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="mobile.css">
   <link rel="stylesheet" href="vendor/maplibre-gl.css">
   <link rel="stylesheet" href="live-map.css">
+  <link rel="stylesheet" href="credit.css">
   <script>document.documentElement.classList.add('m-enter'); setTimeout(() => document.documentElement.classList.add('m-enter-done'), 700);</script>
   <script src="preview-motion.js" defer></script>
   <script src="catalog.js" defer></script>
@@ -31,6 +32,7 @@
   <script src="live-map.js" defer></script>
   <script src="report-data.js" defer></script>
   <script src="report.js" defer></script>
+  <script src="credit.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body class="product app-frame">
@@ -81,6 +83,10 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 2 3 3 7 3s7-1 7-3V6M5 12c0 2 3 3 7 3s7-1 7-3"/></svg>
             Источники данных <span aria-hidden="true">↗</span>
           </button>
+          <a id="staff-login" href="/api/auth/login?next=/" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/></svg>
+            Вход для сотрудника банка
+          </a>
         </nav>
       </div>
       <p class="data-mode" id="data-mode" role="status" hidden></p>
@@ -197,6 +203,7 @@
           </section>
         </div>
         <div class="report-actions">
+          <button class="outline-action credit-action" id="credit-action" type="button" hidden data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h10l4 4v12H5Z"/><path d="m9 13 2 2 4-4"/></svg><span>Проверить заявку на кредит</span></button>
           <button class="outline-action" id="compare-action" type="button" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14M4 9l4-4 4 4m0 6 4 4 4-4"/></svg><span id="compare-action-label">Сравнить адреса</span></button>
           <button class="solid-action" id="download-action" type="button" aria-label="Скачать черновик бизнес-плана в PDF" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4-4 4 4 4-4M5 16v4h14v-4"/></svg><span>Скачать черновик</span><small>PDF</small></button>
           <p class="sr-only" id="report-action-status" role="status"></p>
@@ -225,6 +232,34 @@
   <dialog id="info" aria-labelledby="info-title">
     <div class="dialog-head"><h2 id="info-title"></h2><form method="dialog"><button class="icon-button" type="submit" aria-label="Закрыть окно" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button></form></div>
     <div id="info-body"></div>
+  </dialog>
+  <dialog id="credit" class="credit-dialog" aria-labelledby="credit-title">
+    <div class="dialog-head"><div><h2 id="credit-title">Проверка бизнес-плана</h2><p class="credit-place" id="credit-place"></p></div><form method="dialog"><button class="icon-button" type="submit" aria-label="Закрыть проверку" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button></form></div>
+    <form id="credit-form" class="credit-form">
+      <fieldset>
+        <legend>План заёмщика</legend>
+        <label>Выручка в месяц, ₽<input id="plan-revenue" type="number" min="1" step="1" required></label>
+        <label>Вложения, ₽<input id="plan-capex" type="number" min="1" step="1"></label>
+        <label>Окупаемость, мес.<input id="plan-payback" type="number" min="1" max="600" step="1"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Кредит</legend>
+        <label>Сумма, ₽<input id="plan-loan" type="number" min="0" step="1" required></label>
+        <label>Продукт<select id="plan-product"><option value="">Условия модели</option></select></label>
+        <label>Ставка, % годовых<input id="plan-rate" type="number" min="0" max="100" step="0.1"></label>
+        <label>Срок, мес.<input id="plan-term" type="number" min="1" max="360" step="1"></label>
+        <label>Возраст бизнеса, мес.<input id="plan-age" type="number" min="0" max="1200" step="1" value="0"></label>
+      </fieldset>
+      <p class="credit-hint" id="credit-hint"></p>
+      <button class="solid-action" type="submit" id="credit-submit">Проверить план</button>
+    </form>
+    <p class="report-note" id="credit-status" role="status"></p>
+    <section class="credit-result" id="credit-result" aria-live="polite" hidden>
+      <p class="credit-verdict" id="credit-verdict"></p>
+      <table class="detail-table credit-checks"><thead><tr><th scope="col">Показатель</th><th scope="col">План</th><th scope="col">Модель p10-p90</th><th scope="col">Место плана</th></tr></thead><tbody id="credit-checks"></tbody></table>
+      <table class="detail-table"><tbody id="credit-loan"></tbody></table>
+      <ul class="credit-summary" id="credit-summary"></ul>
+    </section>
   </dialog>
   <template id="method"><p>ГеоСтарт оценивает выручку по спросу и конкуренции рядом с адресом. Прогноз прибыли учитывает выручку и расходы. Срок окупаемости зависит от стартовых вложений и прибыли.</p><p>На слое «Прибыль» нулевая точка шкалы красная. Самая прибыльная ячейка выбранного города и ниши зелёная. Убыточные ячейки обозначены отдельно в легенде.</p></template>
   <template id="sources"><ul><li><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> – здания, адреса и транспорт.</li><li><a href="https://data.mos.ru/" target="_blank" rel="noreferrer">data.mos.ru</a> – открытые данные о заведениях Москвы.</li><li><a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> и <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a> – подложка карты.</li></ul></template>
