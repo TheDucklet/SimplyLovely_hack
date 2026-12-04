@@ -198,7 +198,13 @@
     },
     "unit_name": "чек",
     "unit_value_rub": 380.0,
-    "contribution_margin_per_unit": 258.411875
+    "contribution_margin_per_unit": 258.411875,
+    "payback_months_when_paid": {
+      "p10": 16.9,
+      "p50": 26.2,
+      "p90": 34.0
+    },
+    "payback_summary": "Окупается в 24% сценариев за 36 мес., обычно за 26 мес."
   },
   "credit": {
     "product": null,

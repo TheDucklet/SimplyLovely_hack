@@ -508,6 +508,15 @@
           "payback_months": {
             "$ref": "#/components/schemas/OptionalRange"
           },
+          "payback_months_when_paid": {
+            "$ref": "#/components/schemas/OptionalRange",
+            "description": "Срок окупаемости среди сценариев, которые окупаются в пределах горизонта"
+          },
+          "payback_summary": {
+            "description": "Окупаемость одной фразой для интерфейса и PDF",
+            "title": "Payback Summary",
+            "type": "string"
+          },
           "probability_loss": {
             "title": "Probability Loss",
             "type": "number"
@@ -547,6 +556,8 @@
           "discounted_payback_months",
           "first_profit_month",
           "probability_no_payback",
+          "payback_months_when_paid",
+          "payback_summary",
           "probability_loss",
           "risk_level",
           "profit_steady_month",

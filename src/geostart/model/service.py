@@ -1,8 +1,9 @@
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache
 from math import ceil
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import h3
 import numpy as np
@@ -13,8 +14,6 @@ from shapely.ops import unary_union
 
 from geostart import settings
 from geostart.config import get_city, get_niche
-from geostart.economics.grid import GridFinance, grid_finance
-from geostart.economics.service import CENTRAL_OKRUG
 from geostart.economics.taxes import MOSCOW as MOSCOW_CODE
 from geostart.model.assumptions import (
     PARAMETER_NAMES,
@@ -40,7 +39,7 @@ from geostart.model.factors import COMPETITOR_RADIUS_M, explain_factors
 from geostart.model.finance import (
     risk_levels,
 )
-from geostart.model.simulation import simulate_revenues
+from geostart.model.simulation import revenue_limits, simulate_revenues
 from geostart.model.spatial import CellNeighborhood
 from geostart.research import city_parameters
 from geostart.schemas import (
@@ -54,6 +53,14 @@ from geostart.schemas import (
 from geostart.settings import storage_mode
 from geostart.storage import reader
 
+if TYPE_CHECKING:
+    from geostart.economics.grid import GridFinance
+
+MIN_CALIBRATION_CELLS = 5
+CALIBRATION_STEPS = 40
+CAPPED_TARGET_SHARE = 0.95
+MIN_REVENUE_SCALE = 0.2
+MAX_REVENUE_SCALE = 5.0
 ASSUMPTION_NAMES = {
     "area_m2": ("Площадь помещения", "м²"),
     "staff_count": ("Число сотрудников", "чел."),
@@ -174,9 +181,67 @@ class CityContext:
         )
 
     @cached_property
+    def calibration(self) -> "RevenueCalibration":
+        return calibrate_revenue(self)
+
+    @cached_property
+    def scaled_model(self) -> DemandModel:
+        return replace(self.model, revenue_scale=self.calibration.scale)
+
+    @cached_property
     def offsets(self) -> np.ndarray:
         counts = np.bincount(self.model.origin_indices, minlength=len(self.inputs.features))
         return np.concatenate([[0], np.cumsum(counts)])
+
+
+@dataclass(frozen=True)
+class RevenueCalibration:
+    scale: float
+    model_p50: float | None
+    benchmark_p50: float | None
+    occupied_cells: int
+    source: str | None
+    capped: bool = False
+
+
+def occupied_mask(context: CityContext) -> np.ndarray:
+    niche = str(context.inputs.parameters["niche"])
+    competitors = context.inputs.competitors
+    occupied = set(competitors.loc[competitors.niche.eq(niche), "h3"])
+    return context.inputs.features["h3"].isin(occupied).to_numpy()
+
+
+def calibrate_revenue(context: CityContext) -> RevenueCalibration:
+    reference = context.inputs.parameters.get("benchmarks", {}).get("revenue_rub_month")
+    target = None if not isinstance(reference, dict) else reference.get("p50")
+    mask = occupied_mask(context)
+    if target is None or mask.sum() < MIN_CALIBRATION_CELLS:
+        return RevenueCalibration(1.0, None, None if target is None else float(target), int(mask.sum()), None)
+    raw = simulate_revenues(context.model, context.samples, limited=False)[:, mask]
+    limits = revenue_limits(context.model, context.samples)[:, None]
+
+    def occupied_p50(scale: float) -> float:
+        return float(np.median(np.median(np.minimum(raw * scale, limits), axis=0)))
+
+    base_p50 = occupied_p50(1.0)
+    if base_p50 <= 0:
+        return RevenueCalibration(1.0, None, float(target), int(mask.sum()), None)
+    goal = float(target)
+    ceiling = occupied_p50(MAX_REVENUE_SCALE)
+    capped = ceiling < goal
+    if capped:
+        goal = ceiling * CAPPED_TARGET_SHARE
+    low, high = MIN_REVENUE_SCALE, MAX_REVENUE_SCALE
+    if occupied_p50(low) > goal:
+        scale = low
+    else:
+        for _ in range(CALIBRATION_STEPS):
+            middle = (low * high) ** 0.5
+            low, high = (middle, high) if occupied_p50(middle) < goal else (low, middle)
+        scale = (low * high) ** 0.5
+    return RevenueCalibration(
+        scale, base_p50, float(target), int(mask.sum()), reference.get("source"), capped
+    )
 
 
 def city_context(city: str, niche: str) -> CityContext:
@@ -250,7 +315,7 @@ def cached_location(
         if cell in context.cells and cell in set(context.inputs.features.h3)
         else prepare_model(features, context.inputs.competitors, niche, radius)
     )
-    return features, candidate_index, model
+    return features, candidate_index, replace(model, revenue_scale=context.calibration.scale)
 
 
 def rent_rates(inputs: CityInputs, features: pd.DataFrame) -> np.ndarray:
@@ -279,7 +344,10 @@ def run_simulation(
     samples: pd.DataFrame,
     area_m2: float | None = None,
     rent_rub_m2_month: float | None = None,
-) -> tuple[np.ndarray, GridFinance]:
+) -> tuple[np.ndarray, "GridFinance"]:
+    from geostart.economics.grid import grid_finance
+    from geostart.economics.service import CENTRAL_OKRUG
+
     revenues = simulate_revenues(model, samples)
     rates = rent_rates(inputs, model.features)
     if rent_rub_m2_month is not None:
@@ -318,7 +386,7 @@ def nearby_indices(features: pd.DataFrame, competitors: pd.DataFrame, niche: str
 
 def score_city(city: str, niche: str) -> pd.DataFrame:
     context = city_context(city, niche)
-    inputs, samples, model = context.inputs, context.samples, context.model
+    inputs, samples, model = context.inputs, context.samples, context.scaled_model
     revenues, finance = run_simulation(inputs, model, samples)
     quantiles = np.quantile(revenues, QUANTILES, axis=0)
     profit_p50 = np.median(finance.profits, axis=0)
@@ -526,6 +594,27 @@ def evaluate_location(
             float(np.median(finance.usn_taxes[:, candidate_index])),
             finance.vat[:, candidate_index],
             str(finance.regimes[candidate_index]),
+        )
+    )
+    calibration = context.calibration
+    assumptions.append(
+        Assumption(
+            name="Калибровка уровня выручки",
+            value=(
+                f"Модель Хаффа определяет относительную привлекательность места, уровень выручки "
+                f"умножен на {calibration.scale:.2f}, чтобы медиана по {calibration.occupied_cells} "
+                f"ячейкам с действующими точками ниши совпала с отраслевым ориентиром "
+                f"{calibration.benchmark_p50:,.0f} ₽ в месяц".replace(",", " ")
+                + (
+                    ". Ориентир выше пропускной способности точки, уровень поднят до 95% от предела"
+                    if calibration.capped
+                    else ""
+                )
+                if calibration.model_p50 is not None
+                else "Ориентира выручки ниши в городе нет или мало действующих точек, уровень не калибровался"
+            ),
+            unit="",
+            source=calibration.source,
         )
     )
     assumptions.append(

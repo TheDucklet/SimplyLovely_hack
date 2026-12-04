@@ -474,3 +474,12 @@ def test_months_sum_to_year_totals(taxes: dict) -> None:
     assert projection.revenue[:, :12].sum(axis=1) + projection.revenue[:, 12:].sum(axis=1) == pytest.approx(
         projection.revenue.sum(axis=1)
     )
+
+
+def test_payback_text_reports_share_and_typical_month() -> None:
+    from geostart.economics.service import paid_payback, payback_text
+
+    months = np.array([10.0, 20.0, np.nan, np.nan])
+    assert payback_text(months, 36) == "Окупается в 50% сценариев за 36 мес., обычно за 15 мес."
+    assert payback_text(np.array([np.nan, np.nan]), 36) == "Не окупается за 36 мес. ни в одном сценарии"
+    assert paid_payback(np.array([np.nan])).p50 is None

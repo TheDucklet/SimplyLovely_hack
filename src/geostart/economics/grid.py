@@ -37,11 +37,13 @@ class GridFinance:
     ramp_lag_months: float
 
     def payback_p50(self) -> np.ndarray:
-        investment = np.median(self.investment, axis=0)
-        profit = np.median(self.profits, axis=0)
-        result = np.full(profit.shape, np.nan)
-        np.divide(investment, profit, out=result, where=profit > 0)
-        return result + self.ramp_lag_months
+        months = np.full(self.profits.shape, np.inf)
+        np.divide(self.investment, self.profits, out=months, where=self.profits > 0)
+        months = months + self.ramp_lag_months
+        months[months > HORIZON_MONTHS] = np.inf
+        result = np.median(months, axis=0)
+        result[~np.isfinite(result)] = np.nan
+        return result
 
 
 def grid_patent(context: EconomicContext, area: np.ndarray, central: np.ndarray | None) -> PatentCost | None:
