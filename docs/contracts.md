@@ -418,7 +418,7 @@ def evaluate_location(
     "name": "Патентная система",
     "legal_form": "ip",
     "chosen_automatically": true,
-    "explanation": "Режим Патентная система выбран по наименьшей сумме налогов и взносов за горизонт расчёта, он дешевле режима АУСН «Доходы минус расходы» 20% на 770 064 ₽ по медиане сценариев",
+    "explanation": "Режим Патентная система выбран по наименьшей сумме налогов и взносов за три года работы на плановой выручке, он дешевле режима АУСН «Доходы минус расходы» 20% на 770 064 ₽ по медиане сценариев. По тому же правилу режим выбирается для ячеек карты",
     "options": [
       {
         "regime": "usn_income_6",
@@ -605,7 +605,7 @@ def evaluate_location(
 }
 ```
 
-Список `tax.options` и `investment.items` в примере сокращены до двух элементов, списки `monthly`, `cash_band`, `years` и `assumptions` до первого. Поле `metrics` содержит также `discounted_payback_months`, `profit_steady_month`, `ebitda_margin_p50`, `safety_margin` и `contribution_margin_per_unit`, поле `credit` содержит `total_interest` и `dscr_first_year`. Строка месяца содержит амортизацию `depreciation` и DSCR месяца `dscr`, пустой без платежей по кредиту. Строка года содержит `depreciation` и `ebit`. Диапазоны с возможными пустыми значениями имеют тип `OptionalRange`, в нём `null` означает, что показатель не достигается в этой доле сценариев.
+Элемент `tax.options` содержит также `burden_steady_3y_p50` – налоги и взносы за три года работы на плановой выручке, по этой сумме выбирается режим в финмодели и в ячейках карты. Список `tax.options` и `investment.items` в примере сокращены до двух элементов, списки `monthly`, `cash_band`, `years` и `assumptions` до первого. Поле `metrics` содержит также `discounted_payback_months`, `profit_steady_month`, `ebitda_margin_p50`, `safety_margin` и `contribution_margin_per_unit`, поле `credit` содержит `total_interest` и `dscr_first_year`. Строка месяца содержит амортизацию `depreciation` и DSCR месяца `dscr`, пустой без платежей по кредиту. Строка года содержит `depreciation` и `ebit`. Диапазоны с возможными пустыми значениями имеют тип `OptionalRange`, в нём `null` означает, что показатель не достигается в этой доле сценариев.
 
 Запрос `POST /credit-check` содержит блок `economics` в формате запроса `/economics` и бизнес-план заявки:
 

@@ -1,5 +1,5 @@
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -357,6 +357,30 @@ def steady_year(inputs: ScenarioInputs, settings: PlanSettings, revenue: np.ndar
         "vat": vat,
         "profit": ebitda - main - owner - vat,
     }
+
+
+TAX_LOAD_FIELDS = ("main_tax", "owner_tax", "vat", "contributions")
+REGIME_CHOICE_YEARS = 3
+
+
+def steady_tax_load(
+    inputs: ScenarioInputs, settings: PlanSettings, first: dict[str, np.ndarray] | None = None
+) -> np.ndarray:
+    """Налоги и взносы за три года работы на плановой выручке по сценариям.
+
+    По этой сумме режим выбирают и карта, и финмодель, поэтому прибыль ячейки и точки
+    считается в одном режиме. `first` – уже посчитанный первый год, чтобы не считать его дважды.
+    """
+    load = np.zeros(inputs.runs)
+    for offset in range(REGIME_CHOICE_YEARS):
+        if offset == 0 and first is not None:
+            year = first
+        else:
+            year = steady_year(
+                inputs, replace(settings, start_year=settings.start_year + offset), inputs.revenue_steady
+            )
+        load = load + sum(year[name] for name in TAX_LOAD_FIELDS)
+    return load
 
 
 def break_even_revenue(inputs: ScenarioInputs, settings: PlanSettings) -> np.ndarray:

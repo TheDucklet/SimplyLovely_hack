@@ -2,7 +2,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from geostart.economics.engine import PAYBACK_HORIZONS, PlanSettings, ScenarioInputs, steady_year
+from geostart.economics.engine import (
+    PAYBACK_HORIZONS,
+    PlanSettings,
+    ScenarioInputs,
+    steady_tax_load,
+    steady_year,
+)
 from geostart.economics.norms import MONTHS_PER_YEAR
 from geostart.economics.service import (
     MAX_COGS_SHARE,
@@ -15,9 +21,7 @@ from geostart.economics.service import (
 )
 from geostart.economics.taxes import LegalForm, PatentCost, Regime, patent_cost, tax_rules
 
-LOAD_FIELDS = ("main_tax", "owner_tax", "vat", "contributions")
 HORIZON_MONTHS = 36
-HORIZON_YEARS = HORIZON_MONTHS // MONTHS_PER_YEAR
 
 
 @dataclass(frozen=True)
@@ -90,7 +94,6 @@ def plan_settings(
     runs: int,
     patent: PatentCost | None,
     legal_form: LegalForm,
-    year_offset: int = 0,
 ) -> PlanSettings:
     norms = context.norms
     niche_norms = norms.niche(context.niche)
@@ -99,7 +102,7 @@ def plan_settings(
     return PlanSettings(
         horizon=HORIZON_MONTHS,
         start_month=start.month,
-        start_year=start.year + year_offset,
+        start_year=start.year,
         ramp=niche_norms.series("ramp_up_share"),
         seasonality=niche_norms.series("seasonality"),
         revenue_growth=norms.value("inflation_annual"),
@@ -165,16 +168,10 @@ def grid_finance(
     for regime in Regime:
         if regime_eligibility(regime, legal_form, patent, inputs.staff, rules, start) is not None:
             continue
-        steady = steady_year(
-            inputs, plan_settings(context, regime, runs * cells, patent, legal_form), revenue
-        )
+        settings = plan_settings(context, regime, runs * cells, patent, legal_form)
+        steady = steady_year(inputs, settings, revenue)
         results[regime] = {name: values.reshape(runs, cells) for name, values in steady.items()}
-        load = sum(steady[name] for name in LOAD_FIELDS)
-        for offset in range(1, HORIZON_YEARS):
-            later = steady_year(
-                inputs, plan_settings(context, regime, runs * cells, patent, legal_form, offset), revenue
-            )
-            load = load + sum(later[name] for name in LOAD_FIELDS)
+        load = steady_tax_load(inputs, settings, steady)
         loads[regime] = np.median(load.reshape(runs, cells), axis=0)
     regimes = list(results)
     chosen = np.argmin(np.stack([loads[regime] for regime in regimes]), axis=0)

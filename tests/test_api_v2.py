@@ -73,7 +73,7 @@ def test_geo_report_has_full_contract(geo_report: dict) -> None:
 
 def test_auto_regime_has_lowest_burden(geo_report: dict) -> None:
     eligible = [option for option in geo_report["tax"]["options"] if option["eligible"]]
-    best = min(eligible, key=lambda option: option["burden_horizon_p50"])
+    best = min(eligible, key=lambda option: option["burden_steady_3y_p50"])
     assert geo_report["tax"]["regime"] == best["regime"]
     for option in eligible:
         assert option["burden_horizon_p50"] >= option["taxes_horizon_p50"]

@@ -223,6 +223,10 @@ class RegimeOption(BaseModel):
     taxes_horizon_p50: float | None
     contributions_horizon_p50: float | None
     burden_horizon_p50: float | None
+    burden_steady_3y_p50: float | None = Field(
+        default=None,
+        description="Налоги и взносы за три года работы на плановой выручке, по ним выбирается режим",
+    )
 
 
 class TaxSummary(BaseModel):
