@@ -282,6 +282,7 @@ export interface ProductCondition {
 
 export interface RegimeOption {
   burden_horizon_p50: number | null;
+  burden_steady_3y_p50?: number | null;
   contributions_horizon_p50: number | null;
   eligible: boolean;
   name: string;

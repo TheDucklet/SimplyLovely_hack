@@ -32,6 +32,7 @@ from geostart.economics.engine import (
     first_year_taxes,
     payback_samples,
     project,
+    steady_tax_load,
     total_taxes,
 )
 from geostart.economics.geoplatform import (
@@ -581,15 +582,16 @@ def regime_explanation(chosen: Regime, options: list[RegimeOption], automatic: b
     others = [
         option
         for option in options
-        if option.eligible and option.regime != chosen.value and option.burden_horizon_p50 is not None
+        if option.eligible and option.regime != chosen.value and option.burden_steady_3y_p50 is not None
     ]
-    if not others or selected.burden_horizon_p50 is None:
+    if not others or selected.burden_steady_3y_p50 is None:
         return f"Режим {REGIME_NAMES[chosen]} выбран как единственный доступный"
-    runner = min(others, key=lambda option: option.burden_horizon_p50)
-    gap = runner.burden_horizon_p50 - selected.burden_horizon_p50
+    runner = min(others, key=lambda option: option.burden_steady_3y_p50)
+    gap = runner.burden_steady_3y_p50 - selected.burden_steady_3y_p50
     return (
-        f"Режим {REGIME_NAMES[chosen]} выбран по наименьшей сумме налогов и взносов за горизонт расчёта, "
-        f"он дешевле режима {runner.name} на {money_text(gap)} ₽ по медиане сценариев"
+        f"Режим {REGIME_NAMES[chosen]} выбран по наименьшей сумме налогов и взносов за три года работы "
+        f"на плановой выручке, он дешевле режима {runner.name} на {money_text(gap)} ₽ по медиане сценариев. "
+        "По тому же правилу режим выбирается для ячеек карты"
     )
 
 
@@ -692,10 +694,10 @@ def calculate(
     }
     options: list[RegimeOption] = []
     projections: dict[Regime, tuple[PlanSettings, Projection]] = {}
-    burdens: dict[Regime, float] = {}
+    loads: dict[Regime, float] = {}
     for regime in Regime:
         reason = regime_eligibility(regime, legal_form, patent, inputs.staff, rules, start)
-        first = horizon = contributions = burden = None
+        first = horizon = contributions = burden = load = None
         if reason is None:
             plan = PlanSettings(regime=regime, **base)
             result = project(inputs, plan)
@@ -704,7 +706,8 @@ def calculate(
             horizon = float(np.median(total_taxes(result)))
             contributions = float(np.median(result.contributions.sum(axis=1)))
             burden = float(np.median(total_taxes(result) + result.contributions.sum(axis=1)))
-            burdens[regime] = burden
+            load = float(np.median(steady_tax_load(inputs, plan)))
+            loads[regime] = load
         options.append(
             RegimeOption(
                 regime=regime.value,
@@ -715,11 +718,12 @@ def calculate(
                 taxes_horizon_p50=horizon,
                 contributions_horizon_p50=contributions,
                 burden_horizon_p50=burden,
+                burden_steady_3y_p50=load,
             )
         )
     automatic = request.tax.regime == "auto"
     if automatic:
-        chosen = min(burdens, key=burdens.__getitem__)
+        chosen = min(loads, key=loads.__getitem__)
     else:
         chosen = Regime(request.tax.regime)
         if chosen not in projections:
