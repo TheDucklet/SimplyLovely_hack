@@ -93,6 +93,7 @@ from geostart.schemas_v2 import (
     YearRow,
 )
 
+CONTEXT_CACHE_SIZE = 48
 COST_SEED_STREAM = 2
 DEMAND_SEED_STREAM = 3
 DAYS_PER_MONTH = 30.4
@@ -161,7 +162,7 @@ def load_context(city: str, niche: str) -> EconomicContext:
     return cached_context(city, niche, context_revision(city, niche))
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=CONTEXT_CACHE_SIZE)
 def cached_context(city: str, niche: str, revision: tuple) -> EconomicContext:
     root = settings.research_dir()
     with (root / "niche_params" / f"{niche}.yaml").open(encoding="utf-8") as stream:
