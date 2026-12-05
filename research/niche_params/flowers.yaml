@@ -256,11 +256,11 @@ costs:
     note: флористы и продавец в смену
   wage_profession: florist
   cogs_share_of_revenue:
-    p10: 0.37
-    p50: 0.42
-    p90: 0.47
-    source: null
-    note: закупка цветов при наценке 120-150% и списания
+    p10: 0.4
+    p50: 0.43
+    p90: 0.5
+    source: https://tochka.com/knowledge/novyj-biznes/kak-otkryt-cvetochnyj-magazin/
+    note: наценка 120-150% в обычные дни даёт долю закупки 40-45%, списания цветов расширяют p90 до 50%, источник подобрал Иван, S3-М3 05.12.2026
   other_opex_rub:
     p10: 30000
     p50: 45000

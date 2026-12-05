@@ -189,11 +189,11 @@ costs:
     note: повара и кассиры в две смены
   wage_profession: fast_food_cook
   cogs_share_of_revenue:
-    p10: 0.3
-    p50: 0.35
+    p10: 0.25
+    p50: 0.33
     p90: 0.4
-    source: null
-    note: продукты, соусы и упаковка заказа на вынос
+    source: https://www.retail.ru/news/zatraty-na-produkty-dostigli-v-srednem-33-ot-stoimosti-blyud-v-restoranakh-7-iyulya-2025-266572/
+    note: доля продуктов в стоимости блюд по опросу 475 заведений общепита, среднее 33%, 43,6% заведений закладывают 30-40%, упаковка внутри p90, S3-М3 05.12.2026
   other_opex_rub:
     p10: 50000
     p50: 70000
