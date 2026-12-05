@@ -1,0 +1,7 @@
+services:
+  api:
+    ports:
+      - "127.0.0.1:18000:8000"
+    environment:
+      GEOSTART_AUTH_MODE: "off"
+      GEOSTART_WARMUP: "${GEOSTART_LOAD_WARMUP:-true}"
