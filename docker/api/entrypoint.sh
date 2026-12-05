@@ -18,7 +18,7 @@ for city in moscow tula; do
 done
 
 if [ "$stale" -eq 1 ]; then
-  echo "Расчёт карты по всем городам и нишам, около 30 секунд"
+  echo "Параметры ниш новее рассчитанной карты, пересчёт всех городов и ниш займёт 5-8 минут"
   python -m geostart.model score --city all --niche all
 fi
 

@@ -1803,6 +1803,18 @@
             ],
             "title": "Burden Horizon P50"
           },
+          "burden_steady_3y_p50": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Налоги и взносы за три года работы на плановой выручке, по ним выбирается режим",
+            "title": "Burden Steady 3Y P50"
+          },
           "contributions_horizon_p50": {
             "anyOf": [
               {
