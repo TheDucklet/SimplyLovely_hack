@@ -184,11 +184,11 @@ costs:
     note: пекари и продавцы в две смены
   wage_profession: baker
   cogs_share_of_revenue:
-    p10: 0.3
-    p50: 0.35
+    p10: 0.25
+    p50: 0.33
     p90: 0.4
-    source: null
-    note: сырьё и упаковка, списания нераспроданной выпечки
+    source: https://www.retail.ru/news/zatraty-na-produkty-dostigli-v-srednem-33-ot-stoimosti-blyud-v-restoranakh-7-iyulya-2025-266572/
+    note: доля продуктов в стоимости блюд по опросу 475 заведений общепита, среднее 33%, перенесено на пекарню у дома без отдельной выборки по нише, S3-М3 05.12.2026
   other_opex_rub:
     p10: 60000
     p50: 90000
