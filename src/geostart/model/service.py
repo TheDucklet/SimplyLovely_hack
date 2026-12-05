@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from geostart.economics.grid import GridFinance
 
 MIN_CALIBRATION_CELLS = 5
+CONTEXT_CACHE_SIZE = 48
 CALIBRATION_STEPS = 40
 CAPPED_TARGET_SHARE = 0.95
 MIN_REVENUE_SCALE = 0.2
@@ -115,7 +116,7 @@ def load_inputs(city: str, niche: str) -> CityInputs:
     return cached_inputs(city, niche, input_revision(city, niche))
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=CONTEXT_CACHE_SIZE)
 def cached_inputs(city: str, niche: str, revision: tuple) -> CityInputs:
     get_city(city)
     niche_config = get_niche(niche)
@@ -249,7 +250,7 @@ def city_context(city: str, niche: str) -> CityContext:
     return cached_context(city, niche, input_revision(city, niche))
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=CONTEXT_CACHE_SIZE)
 def cached_context(city: str, niche: str, revision: tuple) -> CityContext:
     inputs = cached_inputs(city, niche, revision)
     samples = sample_parameters(niche, inputs.parameters["demand"])

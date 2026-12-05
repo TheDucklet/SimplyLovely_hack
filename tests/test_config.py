@@ -46,3 +46,13 @@ def test_unknown_city_error_lists_available_cities() -> None:
 def test_unknown_niche_error_lists_available_niches() -> None:
     with pytest.raises(UnknownNicheError, match="доступны: coffee, pickup_point"):
         get_niche("dentistry")
+
+
+def test_context_caches_hold_every_city_and_niche() -> None:
+    from geostart.config import load_cities, load_niches
+    from geostart.economics import service as economics
+    from geostart.model import service as model
+
+    pairs = len(load_cities()) * len(load_niches())
+    for cached in (model.cached_inputs, model.cached_context, economics.cached_context):
+        assert cached.cache_info().maxsize >= pairs
