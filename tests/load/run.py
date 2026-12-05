@@ -10,7 +10,18 @@ from time import perf_counter
 import gevent
 from locust.env import Environment
 from locust.stats import PERCENTILES_TO_REPORT, StatsCSV
-from locustfile import CITIES, NICHES, REPORT, ROUTES, TIMEOUT, LocationUser, address_sample, request_args
+from locustfile import (
+    CITIES,
+    NICHES,
+    PILOT_CITY,
+    PILOT_NICHE,
+    REPORT,
+    ROUTES,
+    TIMEOUT,
+    LocationUser,
+    address_sample,
+    request_args,
+)
 
 STAGES = (1, 5, 10, 20, 40)
 STEP_SECONDS = 120
@@ -19,6 +30,14 @@ SETTLE_SECONDS = 5
 RSS_INTERVAL = 2
 RSS_PATTERN = re.compile(r"^VmRSS:\s+(\d+)", re.M)
 LOGGER = logging.getLogger(__name__)
+
+
+class PilotUser(LocationUser):
+    cities = (PILOT_CITY,)
+    niches = (PILOT_NICHE,)
+
+
+TRAFFIC_PROFILES = {"pilot": PilotUser, "worst-case": LocationUser}
 
 
 def process_rss(container: str) -> int:
@@ -31,11 +50,11 @@ def process_rss(container: str) -> int:
     return int(match.group(1))
 
 
-def check_routes(host: str) -> None:
+def check_routes(host: str, user_class: type[LocationUser]) -> None:
     import requests
 
+    city, niche = user_class.cities[0], user_class.niches[0]
     for route in ROUTES:
-        city, niche = CITIES[0], NICHES[0]
         method, options = request_args(route, city, niche, address_sample(city)[0])
         response = requests.request(method, host + route, timeout=TIMEOUT, **options)
         response.raise_for_status()
@@ -75,8 +94,8 @@ def write_locust_stats(environment: Environment, output: Path, users: int) -> No
             save(csv.writer(stream))
 
 
-def warm_up(host: str, seconds: int) -> None:
-    environment = Environment(user_classes=[LocationUser], host=host, stop_timeout=TIMEOUT)
+def warm_up(host: str, seconds: int, user_class: type[LocationUser]) -> None:
+    environment = Environment(user_classes=[user_class], host=host, stop_timeout=TIMEOUT)
     runner = environment.create_local_runner()
     try:
         runner.start(1, spawn_rate=1)
@@ -85,8 +104,15 @@ def warm_up(host: str, seconds: int) -> None:
         runner.quit()
 
 
-def load_stage(host: str, container: str, output: Path, users: int, seconds: int) -> None:
-    environment = Environment(user_classes=[LocationUser], host=host, stop_timeout=TIMEOUT)
+def load_stage(
+    host: str,
+    container: str,
+    output: Path,
+    users: int,
+    seconds: int,
+    user_class: type[LocationUser],
+) -> None:
+    environment = Environment(user_classes=[user_class], host=host, stop_timeout=TIMEOUT)
     runner = environment.create_local_runner()
     rss = partial(process_rss, container)
     readings = []
@@ -129,24 +155,39 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--seconds", type=int, default=STEP_SECONDS)
     parser.add_argument("--users", type=int, nargs="+", default=STAGES)
-    parser.add_argument("--cold-memory", action="store_true")
-    parser.add_argument("--cold-city", choices=CITIES)
+    parser.add_argument(
+        "--traffic",
+        choices=TRAFFIC_PROFILES,
+        default="worst-case",
+        help="пилот или смесь всех 42 пар",
+    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--cold-memory", action="store_true")
+    mode.add_argument("--cold-city", choices=CITIES)
+    mode.add_argument(
+        "--prime-all",
+        action="store_true",
+        help="загрузить 42 пары и снять RSS перед ступенями",
+    )
     args = parser.parse_args()
     if args.seconds < 1 or min(args.users) < 1:
         parser.error("Время ступени и число пользователей должны быть положительными")
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     args.output.mkdir(parents=True, exist_ok=True)
     host = args.target.rstrip("/")
-    for city in CITIES:
-        address_sample(city)
     if args.cold_memory or args.cold_city:
         cities = (args.cold_city,) if args.cold_city else CITIES
         cold_memory(host, args.container, args.output, cities)
         return
-    check_routes(host)
-    warm_up(host, WARM_SECONDS)
+    user_class = TRAFFIC_PROFILES[args.traffic]
+    for city in user_class.cities:
+        address_sample(city)
+    if args.prime_all:
+        cold_memory(host, args.container, args.output, CITIES)
+    check_routes(host, user_class)
+    warm_up(host, WARM_SECONDS, user_class)
     for users in args.users:
-        load_stage(host, args.container, args.output, users, args.seconds)
+        load_stage(host, args.container, args.output, users, args.seconds, user_class)
 
 
 if __name__ == "__main__":

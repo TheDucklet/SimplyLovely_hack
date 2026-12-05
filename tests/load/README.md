@@ -1,48 +1,40 @@
 # Нагрузочный тест ГеоСтарта
 
-Тест измеряет один процесс Uvicorn на данных шести городов. Locust создаёт смесь из 50% запросов отчёта, 30% запросов финансовой модели, 15% запросов карты и 5% запросов поиска. Семь базовых ниш выбираются равновероятно. Сценарий использует выборку до 128 адресов из каждой витрины, порядок и генераторы пользователей задаются числом 2026.
+Locust измеряет один процесс Uvicorn через локальный порт, минуя Nginx. Смесь состоит из 50% запросов отчёта, 30% запросов финансовой модели, 15% запросов карты и 5% запросов поиска. Для каждого города выбирается до 128 адресов из витрины. Начальное число генератора – 2026.
 
-## Запуск
+| Параметр `--traffic` | Нагрузка |
+| --- | --- |
+| `pilot` | Москва и кофейни. Проверка маршрутов загружает контекст, затем запросы идут по выбранным адресам этой пары. |
+| `worst-case` | Равномерная смесь 42 пар из шести городов и семи ниш. При штатном кэше на четыре пары имитирует частое вытеснение контекстов. Значение по умолчанию. |
 
-Распакуйте архив данных команды, включая подложку, в корень репозитория и выполните `uv sync`. Для первого запуска используйте PowerShell из корня репозитория.
+## Запуск локального API
 
-```powershell
-$env:GEOSTART_AUTH_MODE = 'off'
-docker compose -f compose.demo.yml up -d --build --wait
-docker compose -f compose.demo.yml -f tests/load/compose.load.yml up -d --wait --wait-timeout 950
-$api = docker compose -f compose.demo.yml -f tests/load/compose.load.yml ps -q api
-```
-
-Если Compose вернул `unhealthy`, откройте `docker compose -f compose.demo.yml logs -f api`. После строки `Application startup complete` завершите просмотр логов и повторите `up -d --wait` без `--build`. Дополнительный файл Compose публикует порт API 18000 на loopback и отключает вход. Nginx из локальной схемы в замере не участвует.
-
-Если порт интерфейса 8080 занят, перед запуском задайте, например, `$env:GEOSTART_DEMO_PORT = '18080'`. Для измерений достаточно сервиса `api`, его можно указать в конце команды `up`. При исчерпанном пуле подсетей Docker добавьте локальный файл Compose со свободной подсетью к каждой команде Compose.
-
-Все пять ступеней запускаются одной командой.
+Подготовьте `uv sync` и распакованный архив данных. Для сверки с отчётом используйте `geostart_data_2026-12-04.b3901254.zip`. Укажите путь к каталогу `data` архива в `GEOSTART_DATA_DIR`. Убедитесь, что порт 18000 свободен.
 
 ```powershell
-uv run python tests/load/run.py --container $api --output .team/out/p2/default
+docker build --tag geostart-load:local --file docker/api/Dockerfile .
+$data = (Resolve-Path $env:GEOSTART_DATA_DIR).Path
+$api = docker run -d --name geostart-load-pilot --cpus 1 --memory 4g --memory-swap 4g `
+  --publish '127.0.0.1:18000:8000' --mount "type=bind,source=$data,target=/app/data,readonly" `
+  -e GEOSTART_AUTH_MODE=off -e GEOSTART_WARMUP=false -e GEOSTART_EXPLANATIONS=false `
+  --entrypoint uvicorn geostart-load:local geostart.api.main:app --host 0.0.0.0 --port 8000 `
+  --workers 1 --no-access-log
 ```
 
-Для второго профиля установите ограничение на тот же контейнер, перезапустите его и проверьте готовность API перед тестом.
+Дождитесь `Application startup complete` в логах до запуска Locust. Образ читает готовые карты архива. Для проверки старта с пересчётом карты используйте [инструкцию демонстрационного стенда](../../docs/demo.md).
+
+## Прогон профиля
 
 ```powershell
-docker update --cpus 2 --memory 4g --memory-swap 4g $api
-docker restart $api
-docker compose -f compose.demo.yml -f tests/load/compose.load.yml up -d --wait --wait-timeout 950
-uv run python tests/load/run.py --container $api --output .team/out/p2/limited
+uv run python tests/load/run.py --container $api --traffic pilot --output .team/out/p2/pilot
 ```
 
-Чтобы измерить рост памяти при первом запросе к каждой паре город-ниша, создайте новый процесс API без прогрева.
+Команда выполняет ступени 1, 5, 10, 20 и 40 пользователей по 120 секунд. Для худшего случая запустите свежий контейнер с тем же лимитом и замените `--traffic pilot` на `--traffic worst-case`, а путь результата на `.team/out/p2/worst-case`. Для короткой проверки параметров используйте `--users 1 --seconds 10`. Каждая ступень записывает исходные CSV Locust, окно измерения и RSS процесса.
+
+Для прогона с кэшем на 42 пары сделайте локальную копию `src/geostart/model/service.py`. В ней измените только `maxsize` над `cached_context` с 4 на 42. Смонтируйте копию в свежий контейнер на `/app/src/geostart/model/service.py` в режиме чтения. Для этого прогона использован лимит памяти 6 ГиБ. Запустите тот же равномерный трафик с предварительной последовательной загрузкой всех пар.
 
 ```powershell
-$env:GEOSTART_LOAD_WARMUP = 'false'
-docker compose -f compose.demo.yml -f tests/load/compose.load.yml up -d --force-recreate --wait --wait-timeout 950 api
-$api = docker compose -f compose.demo.yml -f tests/load/compose.load.yml ps -q api
-uv run python tests/load/run.py --container $api --cold-memory --output .team/out/p2/memory
-Remove-Item Env:GEOSTART_LOAD_WARMUP
-docker compose -f compose.demo.yml up -d --wait --wait-timeout 950
+uv run python tests/load/run.py --container $api --traffic worst-case --prime-all --output .team/out/p2/cache42
 ```
 
-Для оценки памяти одного города без влияния предыдущих городов перезапустите контейнер с отключённым прогревом перед каждым измерением. Задайте код города через `--cold-city moscow` и отдельный каталог `--output` для каждого запуска.
-
-Для короткой проверки добавьте `--users 1 --seconds 10`. Через `--target` можно задать другой адрес того же локального API. Каждая ступень сохраняет таблицы запросов, ошибок и исключений Locust, окно измерения и RSS процесса API. Порядок анализа описан в [расчёте ресурсов](../../docs/scaling.md).
+Параметр `--prime-all` сохраняет RSS на старте и после первого отчёта каждой пары в `cold_rss.csv`, затем выполняет ступени нагрузки. При штатном кэше этот параметр не удержит 42 контекста одновременно. Для замера только памяти на свежем API можно передать `--cold-memory` или `--cold-city moscow`. Подробности расчёта приведены в [документе о масштабировании](../../docs/scaling.md).

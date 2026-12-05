@@ -1,6 +1,7 @@
 from functools import cache
 from itertools import count
 from random import Random
+from typing import ClassVar
 
 import pandas as pd
 from locust import HttpUser, constant, task
@@ -12,6 +13,8 @@ ADDRESS_COUNT = 128
 TIMEOUT = 45
 CITIES = ("moscow", "tula", "yaroslavl", "saint_petersburg", "novosibirsk", "yekaterinburg")
 NICHES = ("coffee", "pickup_point", "grocery", "beauty_salon", "fast_food", "bakery", "flowers")
+PILOT_CITY = "moscow"
+PILOT_NICHE = "coffee"
 REPORT = "/api/v1/report"
 ECONOMICS = "/api/v2/economics"
 HEXES = "/api/v1/hexes"
@@ -58,6 +61,8 @@ def request_args(route: str, city: str, niche: str, point: Address) -> tuple[str
 
 
 class LocationUser(HttpUser):
+    cities: ClassVar[tuple[str, ...]] = CITIES
+    niches: ClassVar[tuple[str, ...]] = NICHES
     wait_time = constant(0)
 
     def on_start(self) -> None:
@@ -66,8 +71,8 @@ class LocationUser(HttpUser):
     @task
     def open_location(self) -> None:
         route = self.random.choices(ROUTES, weights=WEIGHTS)[0]
-        city = self.random.choice(CITIES)
-        niche = self.random.choice(NICHES)
+        city = self.random.choice(self.cities)
+        niche = self.random.choice(self.niches)
         point = self.random.choice(address_sample(city))
         method, options = request_args(route, city, niche, point)
         self.client.request(method, route, name=route, timeout=TIMEOUT, **options)
