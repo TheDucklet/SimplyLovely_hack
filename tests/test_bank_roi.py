@@ -46,3 +46,17 @@ def test_workbook_has_formulas_not_numbers(tmp_path):
     for row in range(2, 9):
         for column in "BCDE":
             assert str(book["Чувствительность"][f"{column}{row}"].value).startswith("=")
+
+
+def test_document_scenarios_match_model():
+    document = Path(__file__).resolve().parents[1] / "docs" / "product" / "bank_roi.md"
+    text = document.read_text(encoding="utf-8")
+    model = roi.build_model()
+    for scenario, name in enumerate(roi.SCENARIOS):
+        result = roi.summarize(model, scenario)
+        row = next(line for line in text.splitlines() if line.startswith(f"| {name} |"))
+        cells = [cell.strip() for cell in row.strip("|").split("|")]
+        assert cells[1:5] == [roi.money(flow) for flow in result.flows], name
+        assert cells[5] == roi.money(result.npv), name
+        assert cells[6] == ("нет" if result.irr is None else roi.share(result.irr)), name
+        assert cells[7] == roi.share(result.roi), name
