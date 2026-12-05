@@ -10,7 +10,18 @@ async function selectAddress(page: Page, query: string): Promise<string> {
   return address;
 }
 
-test('Главная страница v6 открывает отчёты и скачивает PDF обоих адресов', async ({ page }) => {
+async function downloadPdf(page: Page, selector: string, fileName: RegExp): Promise<number> {
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator(selector).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(fileName);
+  const pdf = await readFile(await download.path());
+  expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+  return pdf.length;
+}
+
+test('Снимок открывает отчёты и скачивает общий PDF и два черновика', async ({ page }) => {
   await page.route('**/api/v1/health', (route) => route.fulfill({ status: 503 }));
   await page.goto('/');
   await expect(page).toHaveTitle('ГеоСтарт · Карта для бизнеса');
@@ -36,19 +47,28 @@ test('Главная страница v6 открывает отчёты и ск
   expect(secondAddress).not.toBe(firstAddress);
   await expect(page.locator('#compare-first')).toHaveText(firstAddress);
   await expect(page.locator('#compare-second')).toHaveText(secondAddress);
+  await downloadPdf(page, '#download-action', /^geostart-comparison-.+\.pdf$/u);
   for (const number of [1, 2]) {
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByRole('button', { name: `PDF адреса ${number}` }).click(),
-    ]);
-    expect(download.suggestedFilename()).toMatch(/^geostart-.+\.pdf$/u);
-    const pdf = await readFile(await download.path());
-    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+    await downloadPdf(
+      page,
+      number === 1 ? '#export-first' : '#export-second',
+      /^geostart-(?!comparison-).+\.pdf$/u,
+    );
   }
 });
 
-const city = { code: 'moscow', name: 'Москва', center: [55.7558, 37.6176], zoom: 11 };
-const address = { address: 'Тверская улица, 7', lat: 55.758287, lon: 37.609908 };
+const city = {
+  code: 'moscow',
+  name: 'Москва',
+  center: [55.7558, 37.6176],
+  zoom: 11,
+};
+const address = {
+  address: 'Тверская улица, 7',
+  lat: 55.758287,
+  lon: 37.609908,
+};
+const secondAddress = { address: 'Арбат, 12', lat: 55.7502, lon: 37.5996 };
 const profitable = {
   h3: '8911aa7a2c3ffff',
   populated: true,
@@ -92,19 +112,30 @@ test('Живая карта показывает ячейки, карточку 
   };
   const base = await fixture('economics');
   const changed = await fixture('economics-plus-ten');
+  const sensitivity = await fixture('sensitivity');
   const responses: Record<string, unknown> = {
-    '/api/v1/health': { status: 'ok', mode: 'data', data_version: '2026-12-03' },
+    '/api/v1/health': {
+      status: 'ok',
+      mode: 'data',
+      data_version: '2026-12-03',
+    },
     '/api/v1/cities': [city],
     '/api/v1/hexes': {
       items: [
         profitable,
-        { ...profitable, h3: '8911aa7a2d3ffff', profit_p50: -14000, payback_months_p50: null },
+        {
+          ...profitable,
+          h3: '8911aa7a2d3ffff',
+          profit_p50: -14000,
+          payback_months_p50: null,
+        },
         { ...profitable, h3: '8911aa7a2c7ffff', populated: false },
       ],
     },
     '/api/v1/competitors': [expectedCompetitor],
     '/api/v1/search': [address],
     '/api/v1/report': liveReport,
+    '/api/v2/sensitivity': sensitivity,
   };
   await page.route('**/basemap/style.json', (route) =>
     route.fulfill({
@@ -123,13 +154,21 @@ test('Живая карта показывает ячейки, карточку 
     await boundaryGate;
     await route.fulfill({ status: 404 });
   });
-  const requests: { demand: { source: string; revenue_month?: { p50: number } } }[] = [];
+  const requests: {
+    demand: { source: string; revenue_month?: { p50: number } };
+  }[] = [];
   await page.route('**/api/**', (route) => {
-    const path = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path === '/api/v1/search' && url.searchParams.get('q')?.includes('Арбат'))
+      return route.fulfill({ json: [secondAddress] });
     if (path === '/api/v2/economics') {
       const request = route.request().postDataJSON();
       requests.push(request);
-      return route.fulfill({ json: request.demand.source === 'revenue' ? changed : base });
+      if (request.demand.lat === secondAddress.lat) return route.fulfill({ json: changed });
+      return route.fulfill({
+        json: request.demand.source === 'revenue' ? changed : base,
+      });
     }
     return route.fulfill({ json: responses[path] });
   });
@@ -178,6 +217,27 @@ test('Живая карта показывает ячейки, карточку 
   expect(requests[1].demand.revenue_month?.p50).toBeCloseTo(
     base.demand.revenue_steady_month.p50 * 1.1,
   );
+  const sensitivityRequest = page.waitForRequest('**/api/v2/sensitivity');
+  expect(
+    await downloadPdf(page, '#download-action', /^geostart-(?!comparison-).+\.pdf$/u),
+  ).toBeGreaterThan(40 * 1024);
+  const exportRequest = (await sensitivityRequest).postDataJSON();
+  expect(exportRequest.shift_share).toBe(0.2);
+  expect(exportRequest.demand.source).toBe('revenue');
+  expect(exportRequest.demand.revenue_month.p50).toBeCloseTo(
+    base.demand.revenue_steady_month.p50 * 1.1,
+  );
+
+  await page.getByRole('button', { name: 'Сравнить адреса' }).click();
+  await selectAddress(page, secondAddress.address);
+  const npv = page.getByRole('row', { name: /^NPV, p50/u });
+  const expectedNpv = new Intl.NumberFormat('ru-RU', {
+    maximumFractionDigits: 0,
+  })
+    .format(base.metrics.npv.p50)
+    .replace(/\s/gu, ' ');
+  await expect(npv.getByRole('cell').first()).toHaveText(expectedNpv + ' ₽');
+  await downloadPdf(page, '#download-action', /^geostart-comparison-.+\.pdf$/u);
 });
 
 test('Кредитный специалист проверяет бизнес-план заёмщика', async ({ page }) => {
@@ -185,7 +245,11 @@ test('Кредитный специалист проверяет бизнес-п
   const check = await fixture('credit-check');
   const products = await fixture('credit-products');
   const responses: Record<string, unknown> = {
-    '/api/v1/health': { status: 'ok', mode: 'data', data_version: '2026-12-03' },
+    '/api/v1/health': {
+      status: 'ok',
+      mode: 'data',
+      data_version: '2026-12-03',
+    },
     '/api/v1/cities': [city],
     '/api/v1/hexes': { items: [profitable] },
     '/api/v1/competitors': [],
@@ -265,7 +329,11 @@ test('Гость видит вход для сотрудника банка бе
     }),
   );
   const responses: Record<string, unknown> = {
-    '/api/v1/health': { status: 'ok', mode: 'data', data_version: '2026-12-03' },
+    '/api/v1/health': {
+      status: 'ok',
+      mode: 'data',
+      data_version: '2026-12-03',
+    },
     '/api/v1/cities': [city],
     '/api/v1/hexes': { items: [profitable] },
     '/api/v1/competitors': [],

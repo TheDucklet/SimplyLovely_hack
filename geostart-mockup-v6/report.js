@@ -11,6 +11,9 @@ const reportView = (() => {
   const tabs = [...document.querySelectorAll('[data-report-tab]')];
   const forecastRows = [...document.querySelectorAll('[data-percentile]')];
   const panes = [...tabs.map((tab) => tab.dataset.reportTab), 'compare'];
+  const sensitivityShift = 0.2;
+  const comparisonRows = ['Выручка в месяц, p50', 'Расходы в месяц', 'Прибыль в месяц, p50', 'NPV, p50',
+    'Окупаемость', 'Доля окупившихся за 36 мес.', 'Риск'];
   let first;
   let second;
   let comparing = false;
@@ -226,11 +229,9 @@ const reportView = (() => {
     byId('compare-exports').hidden = !second;
     byId('compare-note').hidden = Boolean(second);
     if (second) {
-      const a = getMetrics(first);
-      const b = getMetrics(second);
-      const spending = (metrics) => metrics.typical ? metrics.revenue - metrics.profit : metrics.costs?.total;
-      rows('compare-list', [['Выручка в месяц', rubles(a.revenue), rubles(b.revenue)], ['Расходы в месяц', rubles(spending(a)), rubles(spending(b))],
-        ['Прибыль в месяц', rubles(a.profit), rubles(b.profit)], ['Окупаемость', months(a.payback), months(b.payback)]]);
+      const a = new Map(geostartPdf.commonMetrics(exportRecord(first)));
+      const b = new Map(geostartPdf.commonMetrics(exportRecord(second)));
+      rows('compare-list', comparisonRows.map((label) => [label, a.get(label), b.get(label)]));
     }
   }
 
@@ -273,34 +274,45 @@ const reportView = (() => {
     });
   }
 
-  async function download(record, button) {
+  function exportRecord(record, withScenario = false) {
+    const calculation = withScenario ? record.scenario : null;
+    return {...record, economics: calculation ?? record.economics, snapshot: getMetrics(record),
+      request: calculation ? record.scenarioRequest : record.request,
+      scenarioLabel: calculation ? record.scenarioLabel : null};
+  }
+
+  async function prepareBusinessPlan(record, withScenario) {
+    const calculation = exportRecord(record, withScenario);
+    if (calculation.economics && calculation.request) {
+      calculation.sensitivity = await geostartApi.sensitivity({...calculation.request, shift_share: sensitivityShift})
+        .catch(() => null);
+    }
+    return geostartPdf.businessPlan(calculation, calculation.economics);
+  }
+
+  function fileName(record) {
+    return record.name?.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/gu, '').toLocaleLowerCase('ru') || 'location';
+  }
+
+  async function download(record, button, {other = null, withScenario = false} = {}) {
     if (!record) return;
     button.disabled = true;
     set('report-action-status', 'Готовим PDF');
     try {
-      loaders ??= library('vendor/pdfmake.min.js').then(() => library('vendor/vfs_fonts.js'));
-      await loaders;
-      const snapshot = getMetrics(record);
-      const data = record.detail;
-      const body = [['Выручка в месяц', rubles(snapshot.revenue)], ['Окупаемость', months(snapshot.payback)]];
-      if (data) body.push(['p10 – p90', `${rubles(data.revenue_month.p10)} – ${rubles(data.revenue_month.p90)}`],
-        ['Расходы в месяц', rubles(snapshot.costs.total)], ['Прибыль в месяц', rubles(snapshot.profit)], ['Капитальные затраты', rubles(snapshot.capex)]);
-      const content = [
-        {text: 'ГеоСтарт', color: '#176c5c', bold: true, margin: [0, 0, 0, 12]},
-        {text: 'Черновик бизнес-плана', bold: true, fontSize: 25, margin: [0, 0, 0, 12]},
-        {text: [`${record.name || 'Адрес не найден'} · ${record.cityName} · ${record.nicheName}`, addressNote(record) ? `\n${addressNote(record)}` : ''], margin: [0, 0, 0, 20]},
-        {table: {widths: ['*', 'auto'], body}, layout: 'lightHorizontalLines'},
-        {text: record.point ? 'Живой расчёт ГеоСтарта. Оценки ориентировочные.' : record.terms ?
-          'Предварительный пересчёт аренды. Остальные параметры сохранены из исходной модели.' :
-          'Демонстрационный расчёт ГеоСтарта. Оценки ориентировочные.', color: '#475c53', fontSize: 10, margin: [0, 18, 0, 0]},
-      ];
-      if (data) content.splice(4, 0, {text: 'Расходы по статьям', bold: true, margin: [0, 16, 0, 5]},
-        {table: {widths: ['*', 'auto'], body: Object.entries(costNames).map(([key, title]) => [title, rubles(snapshot.costs[key])])}, layout: 'lightHorizontalLines'});
-      await window.pdfMake.createPdf({content, defaultStyle: {fontSize: 11}, pageMargins: [45, 44, 45, 44]}).download(`geostart-${record.name?.replace(/[^\p{L}\p{N}]+/gu, '-').toLocaleLowerCase('ru') || 'location'}.pdf`);
+      loaders ??= library('vendor/pdfmake.min.js').then(() => library('vendor/vfs_fonts.js')).catch((error) => {
+        loaders = null;
+        throw error;
+      });
+      const [definition] = await Promise.all([
+        other ? geostartPdf.comparison(exportRecord(record), exportRecord(other)) : prepareBusinessPlan(record, withScenario),
+        loaders,
+      ]);
+      const name = other ? 'geostart-comparison-' + fileName(record) + '-' + fileName(other) :
+        'geostart-' + fileName(record);
+      await window.pdfMake.createPdf(definition).download(name + '.pdf');
       set('report-action-status', 'PDF готов');
-    } catch (error) {
+    } catch {
       set('report-action-status', 'Не удалось сохранить PDF');
-      console.error(error);
     } finally { button.disabled = false; }
   }
 
@@ -344,10 +356,15 @@ const reportView = (() => {
     }
     set('scenario-status', 'Пересчитываем сценарий…');
     try {
-      const scenario = await geostartApi.economics({...record.request, premises,
-        demand: {source: 'revenue', revenue_month: revenue, provider: 'Сценарий изменения среднего чека'}});
+      const scenarioRequest = {...record.request, premises,
+        demand: {source: 'revenue', revenue_month: revenue, provider: 'Сценарий изменения среднего чека'}};
+      const scenario = await geostartApi.economics(scenarioRequest);
       if (first !== record || editId !== editRevision) return;
-      record.scenario = scenario;
+      const shift = change.toLocaleString('ru-RU', {minimumFractionDigits: 1, maximumFractionDigits: 1});
+      const currentRevenue = scenario.demand.revenue_steady_month.p50;
+      const scenarioLabel = 'Средний чек ' + (change > 0 ? '+' : '') + shift + '%, выручка ' +
+        geostartPdf.money(currentRevenue) + ' вместо ' + geostartPdf.money(base.p50) + '.';
+      Object.assign(record, {scenario, scenarioRequest, scenarioLabel});
       displayEconomics(record);
       set('scenario-status', `Выручка изменилась с ${rubles(base.p50)} до ${rubles(record.scenario.demand.revenue_steady_month.p50)}.`);
     } catch (error) {
@@ -375,7 +392,13 @@ const reportView = (() => {
     updateComparison();
     showPane('compare');
   });
-  byId('download-action').addEventListener('click', (event) => download(first, event.currentTarget));
+  byId('download-action').addEventListener('click', (event) => {
+    if (comparing && !second) {
+      set('report-action-status', 'Выберите второй адрес для сравнения.');
+      return;
+    }
+    download(first, event.currentTarget, {other: comparing ? second : null, withScenario: !comparing});
+  });
   byId('export-first').addEventListener('click', (event) => download(first, event.currentTarget));
   byId('export-second').addEventListener('click', (event) => download(second, event.currentTarget));
   return {open, close, fetchLive, current: () => first};
