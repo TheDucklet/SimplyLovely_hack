@@ -8,8 +8,9 @@ const reportSeason = (() => {
     {key: 'net_profit', label: 'Прибыль', tone: 'profit'},
   ];
   const namespace = 'http://www.w3.org/2000/svg';
-  const chartBounds = {width: 360, height: 170, left: 49, right: 347, top: 14, bottom: 140};
-  const axisMoney = new Intl.NumberFormat('ru-RU', {notation: 'compact', maximumFractionDigits: 1});
+  const chartBounds = {width: 360, height: 170, minLeft: 49, right: 347, top: 14, bottom: 140};
+  const axisCharacterWidth = 6;
+  const axisLabelGap = 9;
   const rubles = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 0});
   const ratio = new Intl.NumberFormat('ru-RU', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const monthName = new Intl.DateTimeFormat('ru-RU', {month: 'short', timeZone: 'UTC'});
@@ -34,10 +35,6 @@ const reportSeason = (() => {
     return monthName.format(new Date(Date.UTC(2020, month - 1, 1))).replace('.', '');
   }
 
-  function axisLabel(value, format) {
-    return format.format(value).replace(/\u00a0/g, ' ');
-  }
-
   function seriesPath(rows, key, x, y) {
     let drawing = false;
     return rows.map((row, index) => {
@@ -49,22 +46,24 @@ const reportSeason = (() => {
     }).join(' ');
   }
 
-  function plot(id, title, rows, series, {format = axisMoney, lowest = null, threshold = null} = {}) {
+  function plot(id, title, rows, series, {format = formatMoney, lowest = null, threshold = null} = {}) {
     const target = byId(id);
     const heading = document.createElement('h3');
     heading.textContent = title;
-    const {width, height, left, right, top, bottom} = chartBounds;
+    const {width, height, minLeft, right, top, bottom} = chartBounds;
     const values = rows.flatMap((row) => series.map(({key}) => row[key])).filter(Number.isFinite);
     const min = Math.min(0, ...values);
     const max = Math.max(0, threshold ?? 0, ...values);
     const spread = max - min || 1;
     const upper = min + spread;
+    const ticks = [upper, (upper + min) / 2, min].map((value) => ({value, label: format(value)}));
+    const left = Math.max(minLeft, ...ticks.map(({label}) => label.length * axisCharacterWidth + axisLabelGap));
     const x = (index) => left + index / Math.max(1, rows.length - 1) * (right - left);
     const y = (value) => bottom - (value - min) / spread * (bottom - top);
     const root = svg('svg', {role: 'img', 'aria-label': title, viewBox: `0 0 ${width} ${height}`});
-    for (const tick of [upper, (upper + min) / 2, min]) {
-      root.append(svg('line', {class: 'season-gridline', x1: left, x2: right, y1: y(tick), y2: y(tick)}),
-        svg('text', {x: left - 6, y: y(tick), 'text-anchor': 'end', dy: '.34em'}, axisLabel(tick, format)));
+    for (const {value, label} of ticks) {
+      root.append(svg('line', {class: 'season-gridline', x1: left, x2: right, y1: y(value), y2: y(value)}),
+        svg('text', {x: left - 6, y: y(value), 'text-anchor': 'end', dy: '.34em'}, label));
     }
     if (min < 0 && max > 0) {
       root.append(svg('line', {class: 'season-zero', x1: left, x2: right, y1: y(0), y2: y(0)}));
@@ -83,8 +82,7 @@ const reportSeason = (() => {
       rows.forEach((row, index) => {
         if (!Number.isFinite(row[key])) return;
         const point = svg('circle', {class: `season-point ${tone}`, cx: x(index), cy: y(row[key]), r: 2.4});
-        const value = format === ratio ? ratio.format(row[key]) : formatMoney(row[key]);
-        point.append(svg('title', {}, `Месяц ${row.month} · ${value}`));
+        point.append(svg('title', {}, `Месяц ${row.month} · ${format(row[key])}`));
         root.append(point);
       });
     }
@@ -125,7 +123,7 @@ const reportSeason = (() => {
     const {economics, ramp} = current;
     const offset = active === period.steady ? Math.max(0, ramp.findLastIndex((share) => share < 1) + 1) : 0;
     const rows = economics.monthly.slice(offset, offset + monthCount).map((month) => ({...month,
-      expenses: month.cogs + month.rent + month.payroll + month.other + month.taxes + month.depreciation + month.interest}));
+      expenses: month.revenue - month.net_profit}));
     for (const toggle of toggles) {
       toggle.setAttribute('aria-pressed', String(toggle.dataset.seasonPeriod === active));
     }
@@ -158,10 +156,10 @@ const reportSeason = (() => {
     plot('season-cash', 'Накопленный денежный поток', rows,
       [{key: 'cumulative_project_cash', tone: 'cash'}], {lowest});
     const dscr = byId('season-dscr');
-    dscr.hidden = !rows.some((row) => Number.isFinite(row.dscr));
+    dscr.hidden = !(economics.credit.amount > 0) || !rows.some((row) => Number.isFinite(row.dscr));
     if (!dscr.hidden) {
       plot('season-dscr', 'Покрытие долга по месяцам (DSCR)', rows, [{key: 'dscr', tone: 'income'}],
-        {format: ratio, threshold: economics.credit.dscr_threshold ?? dscrThreshold});
+        {format: ratio.format, threshold: economics.credit.dscr_threshold ?? dscrThreshold});
     }
   }
 

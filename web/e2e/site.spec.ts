@@ -99,7 +99,10 @@ const liveReport = {
     { code: 'stops', name: 'Остановки', value: 2, unit: 'шт.', effect_rub: 50 },
   ],
   competitors: [{ name: 'Кофейня по соседству', distance_m: 82 }],
-  assumptions: [],
+  assumptions: [
+    { name: 'Индексация аренды', value: 0.065, unit: 'доля в год', source: null },
+    { name: 'Коэффициент', value: 1.2, unit: 'раз', source: null },
+  ],
 };
 
 async function fixture(name: string) {
@@ -122,10 +125,11 @@ test('Живая карта показывает ячейки, карточку 
     name.startsWith('Ставка аренды'),
   );
   Object.assign(rent, { name: 'Ставка аренды района Тверской', value: 12355 });
-  base.credit.amount = 500000;
-  base.monthly[0].dscr = 0.9;
-  base.monthly[1].dscr = 1.4;
   const changed = await fixture('economics-plus-ten');
+  const financed = structuredClone(changed);
+  financed.credit.amount = 500000;
+  financed.monthly[0].dscr = 0.9;
+  financed.monthly[1].dscr = 1.4;
   const sensitivity = await fixture('sensitivity');
   const responses: Record<string, unknown> = {
     '/api/v1/health': {
@@ -177,6 +181,7 @@ test('Живая карта показывает ячейки, карточку 
   const requests: {
     demand: { source: string; revenue_month?: { p50: number } };
     premises: { rent_rub_m2_month?: number };
+    financing?: { loan_share: number };
   }[] = [];
   await page.route('**/api/**', (route) => {
     const url = new URL(route.request().url());
@@ -188,7 +193,12 @@ test('Живая карта показывает ячейки, карточку 
       requests.push(request);
       if (request.demand.lat === secondAddress.lat) return route.fulfill({ json: changed });
       return route.fulfill({
-        json: request.demand.source === 'revenue' ? changed : base,
+        json:
+          request.financing?.loan_share > 0
+            ? financed
+            : request.demand.source === 'revenue'
+              ? changed
+              : base,
       });
     }
     return route.fulfill({ json: responses[path] });
@@ -235,14 +245,24 @@ test('Живая карта показывает ячейки, карточку 
   await expect(page.locator('#district-rent-list')).toContainText('Число объявлений27');
   await expect(page.locator('#nearby-rent-list li')).toHaveCount(5);
   await expect(page.locator('#competitor-list')).toContainText('Кофейня по соседству82 м');
+  await expect(page.locator('#assumption-list')).toContainText('Индексация аренды6,5% в год');
+  await expect(page.locator('#assumption-list')).toContainText('Коэффициент1,20 раз');
   await page.getByRole('button', { name: 'Сезонность', exact: true }).click();
   await expect(page.locator('#season-status')).toHaveText('Сезонность не подтверждена источником.');
   await expect(page.locator('#season-monthly svg path')).toHaveCount(3);
   await expect(page.locator('#season-cash .season-lowest')).toBeVisible();
-  await expect(page.locator('#season-dscr')).toContainText('Порог 1,25');
-  const firstCurve = await page.locator('#season-monthly path.income').getAttribute('d');
+  await expect(page.locator('#season-dscr')).toBeHidden();
+  const firstMonth = base.monthly[0];
+  const firstExpenses = Math.round(firstMonth.revenue - firstMonth.net_profit)
+    .toLocaleString('ru-RU')
+    .replace(/\s/gu, ' ');
+  await expect(page.locator('#season-monthly circle.expenses title').first()).toHaveText(
+    `Месяц 1 · ${firstExpenses} ₽`,
+  );
   await page.getByRole('button', { name: 'После выхода на план' }).click();
-  await expect(page.locator('#season-monthly path.income')).not.toHaveAttribute('d', firstCurve!);
+  await expect(page.locator('#season-monthly circle.income title').first()).toContainText(
+    'Месяц 4 ·',
+  );
   await page.locator('#tab-finance').click();
   await expect(page.locator('#economics-list')).toContainText('Окупится за 36 мес.24,0% сценариев');
   await expect(page.locator('#economics-list')).toContainText('Окупится за 60 мес.47,0% сценариев');
@@ -251,13 +271,19 @@ test('Живая карта показывает ячейки, карточку 
   await expect(page.locator('#rent')).toHaveValue('12355');
   await page.locator('#rent').fill('12000');
   await page.getByLabel('Изменение среднего чека, %').fill('10');
+  await page.getByLabel('Доля кредита во вложениях, %').fill('50');
   await page.getByRole('button', { name: 'Рассчитать сценарий' }).click();
   await expect(page.locator('#scenario-status')).toContainText('Выручка изменилась');
   expect(requests.map(({ demand }) => demand.source)).toEqual(['geostart', 'revenue']);
   expect(requests[1].premises.rent_rub_m2_month).toBe(12000);
+  expect(requests[1].financing?.loan_share).toBe(0.5);
   expect(requests[1].demand.revenue_month?.p50).toBeCloseTo(
     base.demand.revenue_steady_month.p50 * 1.1,
   );
+  await page.getByRole('button', { name: 'Сезонность', exact: true }).click();
+  await expect(page.locator('#season-dscr')).toBeVisible();
+  await expect(page.locator('#season-dscr')).toContainText('Порог 1,25');
+  await expect(page.locator('#season-dscr circle.income title').first()).toContainText('0,90');
   const sensitivityRequest = page.waitForRequest('**/api/v2/sensitivity');
   expect(
     await downloadPdf(page, '#download-action', /^geostart-(?!comparison-).+\.pdf$/u),
@@ -265,12 +291,15 @@ test('Живая карта показывает ячейки, карточку 
   const exportRequest = (await sensitivityRequest).postDataJSON();
   expect(exportRequest.shift_share).toBe(0.2);
   expect(exportRequest.demand.source).toBe('revenue');
+  expect(exportRequest.financing.loan_share).toBe(0.5);
   expect(exportRequest.demand.revenue_month.p50).toBeCloseTo(
     base.demand.revenue_steady_month.p50 * 1.1,
   );
 
+  await page.locator('#tab-finance').click();
   await page.getByRole('button', { name: 'Вернуть исходный расчёт' }).click();
   await expect(page.locator('#rent')).toHaveValue('12355');
+  await expect(page.locator('#loan-share')).toHaveValue('');
   await expect(page.locator('#scenario-status')).toContainText('Восстановлен исходный расчёт');
 
   await page.getByRole('button', { name: 'Сравнить адреса' }).click();
@@ -336,7 +365,10 @@ test('Кредитный специалист проверяет бизнес-п
   await page.keyboard.press('Escape');
 
   await selectAddress(page, address.address);
-  await page.getByRole('button', { name: 'Проверить заявку на кредит' }).click();
+  await page
+    .getByRole('group', { name: 'Раздел отчёта' })
+    .getByRole('button', { name: 'Проверить заявку на кредит' })
+    .click();
   const dialog = page.getByRole('dialog', { name: 'Проверка бизнес-плана' });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel('Выручка в месяц, ₽').fill('920000');

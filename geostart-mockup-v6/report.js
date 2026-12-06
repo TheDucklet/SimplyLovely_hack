@@ -9,6 +9,8 @@ const reportView = (() => {
   const rubles = (value) => value == null ? '—' : `${money.format(Math.round(value)).replace(/\u00a0/g, ' ')} ₽`;
   const months = (value) => value == null ? 'Не окупается' : `${money.format(value)} мес.`;
   const percent = (share) => `${percentFormat.format(share * 100)}%`;
+  const prosePercent = (text) => text.replace(/(\d+(?:[,.]\d+)?)\s*%/gu,
+    (_, value) => `${percentFormat.format(Number(value.replace(',', '.')))}%`);
   const risks = {low: 'Низкий риск', medium: 'Средний риск', high: 'Высокий риск'};
   const verdicts = {low: 'У места хорошие перспективы по расчёту.',
     medium: 'Проверьте расходы и спрос перед выбором места.', high: 'При текущих условиях открывать точку рискованно.'};
@@ -233,7 +235,7 @@ const reportView = (() => {
     if (!economics) return months(fallback);
     const horizon = economics.metrics.payback_horizons?.find(({months: length}) => length === mainHorizon);
     const share = horizon?.share_paid ?? (1 - economics.metrics.probability_no_payback);
-    const duration = horizon?.payback_months_when_paid?.p50 ?? economics.metrics.payback_months_when_paid?.p50;
+    const duration = horizon ? horizon.payback_months_when_paid?.p50 : economics.metrics.payback_months_when_paid?.p50;
     if (!Number.isFinite(share)) return months(fallback);
     const paid = `Окупается в ${percent(share)} сценариев`;
     return duration == null ? `${paid} за ${mainHorizon} мес.` : `${paid}, обычно за ${months(duration)}`;
@@ -250,7 +252,7 @@ const reportView = (() => {
       ['Прибыль в месяц', rubles(metrics.profit_steady_month.p50)], ['Дисконтированный результат (NPV)', rubles(metrics.npv.p50)],
       ['Окупаемость', months(metrics.payback_months.p50)], ...paybackRows(metrics.payback_horizons),
       ...(typeof rent === 'number' ? [['Ставка аренды за м² в месяц', rubles(rent)]] : []),
-      ['Налоговый режим', tax.name],
+      ['Налоговый режим', prosePercent(tax.name)],
       ...(credit.amount > 0 ? [['Кредит', rubles(credit.amount)], ['Ставка кредита', percent(credit.rate_annual)],
         ['Срок кредита', months(credit.term_months)], ['Первый платёж по кредиту', rubles(credit.first_payment)],
         ['DSCR первого года', credit.dscr_first_year?.p50 == null ? '—' : ratioFormat.format(credit.dscr_first_year.p50)]] :
@@ -270,12 +272,22 @@ const reportView = (() => {
     displayEconomics(record);
   }
 
-  function assumptionValue(value, unit) {
-    if (typeof value !== 'number') return [value, unit].filter(Boolean).join(' ') || 'Источник';
-    if (unit === 'share' || unit === 'доля') return percent(value);
+  function assumptionValue(value, unit = '') {
+    const fraction = unit === 'share' || unit.startsWith('доля');
+    const coefficient = ['множитель', 'коэффициент', 'раз'].includes(unit);
+    if (typeof value === 'string') {
+      if ((fraction || coefficient) && value.trim()) {
+        const values = value.split(', ').map(Number);
+        if (values.every(Number.isFinite)) {
+          return values.map((entry) => assumptionValue(entry, unit)).join(' · ');
+        }
+      }
+      return [prosePercent(value), unit].filter(Boolean).join(' ') || 'Источник';
+    }
+    if (fraction) return percent(value) + (unit.startsWith('доля ') ? unit.slice('доля'.length) : '');
+    if (coefficient) return ratioFormat.format(value) + (unit === 'раз' ? ' раз' : '');
     if (unit.startsWith('%')) return `${percentFormat.format(value)}${unit}`;
     if (unit === 'rub' || unit.startsWith('₽')) return rubles(value) + (unit === 'rub' ? '' : unit.slice(1));
-    if (['множитель', 'коэффициент'].includes(unit)) return ratioFormat.format(value);
     return [distanceFormat.format(value), unit].filter(Boolean).join(' ');
   }
 
@@ -309,12 +321,13 @@ const reportView = (() => {
     set('finance-status', '');
     set('scenario-status', '');
     byId('check-change').value = '';
+    byId('loan-share').value = '';
     displayMoney(record);
     byId('top-factors').hidden = true;
     if (!forecast) return;
     const {p10, p50, p90} = forecast;
-    set('revenue-low', `От ${rubles(p10)}`);
-    set('revenue-high', `До ${rubles(p90)}`);
+    set('revenue-low', `P10 · ${rubles(p10)}`);
+    set('revenue-high', `P90 · ${rubles(p90)}`);
     byId('revenue-range').style.setProperty('--median', `${p90 > p10 ? (p50 - p10) / (p90 - p10) * 100 : 50}%`);
     byId('report-risk').dataset.level = risk ?? '';
     set('report-risk', risks[risk] ?? '');
@@ -461,28 +474,40 @@ const reportView = (() => {
     const record = first;
     if (!record?.economics || !byId('finance-form').reportValidity()) return;
     const editId = ++editRevision;
-    const change = byId('check-change').valueAsNumber;
+    const change = byId('check-change').valueAsNumber || 0;
+    const loanShare = byId('loan-share').valueAsNumber;
     const base = record.economics.demand.revenue_steady_month;
-    const revenue = Object.fromEntries(Object.entries(base).map(([key, value]) => [key, value * (1 + change / 100)]));
     const premises = {...record.request.premises};
     const area = byId('area').valueAsNumber;
     const rent = byId('rent').valueAsNumber;
     if (area > 0 || modelArea(record)) premises.area_m2 = area > 0 ? area : modelArea(record);
     if (rent > 0 || modelRent(record)) premises.rent_rub_m2_month = rent > 0 ? rent : modelRent(record);
+    const scenarioRequest = {...record.request, premises};
+    if (change) {
+      const revenue = Object.fromEntries(Object.entries(base).map(([key, value]) => [key, value * (1 + change / 100)]));
+      scenarioRequest.demand = {source: 'revenue', revenue_month: revenue, provider: 'Сценарий изменения среднего чека'};
+    }
+    if (Number.isFinite(loanShare)) {
+      scenarioRequest.financing = {...record.request.financing, loan_amount_rub: null, loan_share: loanShare / 100};
+    }
     set('scenario-status', 'Пересчитываем сценарий…');
     try {
-      const scenarioRequest = {...record.request, premises,
-        demand: {source: 'revenue', revenue_month: revenue, provider: 'Сценарий изменения среднего чека'}};
       const scenario = await geostartApi.economics(scenarioRequest);
       if (first !== record || editId !== editRevision) return;
-      const shift = change.toLocaleString('ru-RU', {minimumFractionDigits: 1, maximumFractionDigits: 1});
       const currentRevenue = scenario.demand.revenue_steady_month.p50;
-      const scenarioLabel = 'Средний чек ' + (change > 0 ? '+' : '') + shift + '%, выручка ' +
-        geostartPdf.money(currentRevenue) + ' вместо ' + geostartPdf.money(base.p50) + '.';
+      const notes = [];
+      if (change) {
+        const shift = `${change > 0 ? '+' : ''}${percentFormat.format(change)}%`;
+        notes.push(`Средний чек ${shift}. Выручка изменилась с ${rubles(base.p50)} до ${rubles(currentRevenue)}.`);
+      }
+      if (Number.isFinite(loanShare)) {
+        notes.push(loanShare > 0 ? `Кредит покрывает ${percent(loanShare / 100)} вложений.` : 'Сценарий рассчитан без кредита.');
+      }
+      const scenarioLabel = notes.join(' ') || 'Параметры помещения учтены в сценарии.';
       Object.assign(record, {scenario, scenarioRequest, scenarioLabel});
       displayMoney(record);
       if (activePane === 'season') displaySeason(record);
-      set('scenario-status', `Выручка изменилась с ${rubles(base.p50)} до ${rubles(record.scenario.demand.revenue_steady_month.p50)}.`);
+      set('scenario-status', scenarioLabel);
     } catch (error) {
       if (first === record && editId === editRevision) set('scenario-status', error.message);
     }

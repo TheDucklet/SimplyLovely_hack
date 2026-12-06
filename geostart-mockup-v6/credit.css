@@ -1,5 +1,11 @@
-.report-actions .credit-action {
+.report-nav .credit-action {
   grid-column: 1 / -1;
+  margin-top: 3px;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  background: var(--field);
+  color: var(--blue);
+  font-size: 11px;
 }
 .popover a {
   display: flex;

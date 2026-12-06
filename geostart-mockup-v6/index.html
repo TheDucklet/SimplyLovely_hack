@@ -134,13 +134,14 @@
           <button type="button" id="tab-finance" data-report-tab="finance" aria-controls="finance-pane" aria-pressed="false">Деньги</button>
           <button type="button" id="tab-place" data-report-tab="place" aria-controls="place-pane" aria-pressed="false">Место</button>
           <button type="button" id="tab-season" data-report-tab="season" aria-controls="season-pane" aria-pressed="false">Сезонность</button>
+          <button class="outline-action credit-action" id="credit-action" type="button" aria-haspopup="dialog" aria-controls="credit" hidden data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h10l4 4v12H5Z"/><path d="m9 13 2 2 4-4"/></svg><span>Проверить заявку на кредит</span></button>
         </div>
         <div class="report-body" id="report-body">
           <p class="report-note" id="report-data-status" role="status" hidden></p>
           <section id="summary-pane" aria-labelledby="tab-summary">
             <p id="report-verdict" class="report-verdict"></p>
             <div class="revenue-tile">
-              <div class="revenue-top"><span>Выручка в месяц</span><span class="risk" id="report-risk"></span></div>
+              <div class="revenue-top"><span>Выручка в месяц · P50</span><span class="risk" id="report-risk"></span></div>
               <strong id="report-revenue"></strong>
               <div id="revenue-range" class="revenue-range"><div class="range-track" aria-hidden="true"><i></i></div><div class="range-labels"><span id="revenue-low"></span><span id="revenue-high"></span></div></div>
             </div>
@@ -167,7 +168,10 @@
               </form>
               <p class="report-note" id="finance-status" role="status"></p>
               <form id="what-if-form" hidden>
-                <label>Изменение среднего чека, %<input id="check-change" type="number" min="-99" max="100" step="0.1" required></label>
+                <div class="finance-fields">
+                  <label>Изменение среднего чека, %<input id="check-change" type="number" min="-99" max="100" step="0.1" placeholder="0"></label>
+                  <label>Доля кредита во вложениях, %<input id="loan-share" type="number" min="0" max="100" step="0.1" placeholder="0"></label>
+                </div>
                 <button class="outline-action" type="submit">Рассчитать сценарий</button>
                 <button class="outline-action" type="reset">Вернуть исходный расчёт</button>
               </form>
@@ -224,7 +228,6 @@
           </section>
         </div>
         <div class="report-actions">
-          <button class="outline-action credit-action" id="credit-action" type="button" hidden data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h10l4 4v12H5Z"/><path d="m9 13 2 2 4-4"/></svg><span>Проверить заявку на кредит</span></button>
           <button class="outline-action" id="compare-action" type="button" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14M4 9l4-4 4 4m0 6 4 4 4-4"/></svg><span id="compare-action-label">Сравнить адреса</span></button>
           <button class="solid-action" id="download-action" type="button" aria-label="Скачать черновик бизнес-плана в PDF" data-press><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4-4 4 4 4-4M5 16v4h14v-4"/></svg><span>Скачать черновик</span><small>PDF</small></button>
           <p class="sr-only" id="report-action-status" role="status"></p>
