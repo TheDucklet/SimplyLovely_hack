@@ -90,10 +90,11 @@
   gap: 7px;
   margin-top: 8px;
 }
+#what-if-form .finance-fields {
+  width: 100%;
+  margin-bottom: 0;
+}
 #what-if-form input {
-  display: block;
-  width: 120px;
-  margin-top: 4px;
   padding: 5px 7px;
   border: 1px solid var(--line);
   border-radius: 6px;

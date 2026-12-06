@@ -4,6 +4,7 @@ const creditView = (() => {
   const rubles = (value) => value == null ? '—' : `${money.format(Math.round(value))} ₽`;
   const months = (value) => value == null ? 'не окупается' : `${money.format(Math.round(value))} мес.`;
   const percent = (share) => `${(share * 100).toFixed(1).replace('.', ',')}%`;
+  const ratio = new Intl.NumberFormat('ru-RU', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const verdicts = {
     confirmed: 'План подтверждается моделью',
     needs_review: 'План требует дополнительной проверки',
@@ -94,7 +95,7 @@ const creditView = (() => {
     rows('credit-loan', [
       ['Запрошенный кредит', rubles(report.loan_amount_rub)],
       ['Предельный кредит по модели, медиана', rubles(report.max_loan_rub.p50)],
-      [`Сценарии с DSCR не ниже ${String(credit.dscr_threshold).replace('.', ',')}`, percent(report.probability_dscr_ok)],
+      [`Сценарии с DSCR не ниже ${ratio.format(credit.dscr_threshold)}`, percent(report.probability_dscr_ok)],
       ...(report.loan_amount_rub > 0 ? [['Первый платёж', rubles(credit.first_payment)],
         ['Ставка и срок расчёта', `${percent(credit.rate_annual)}, ${credit.term_months} мес.`]] : []),
       ['NPV проекта, медиана', rubles(metrics.npv.p50)],

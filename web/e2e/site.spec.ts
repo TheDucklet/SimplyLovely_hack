@@ -37,10 +37,11 @@ test('Снимок открывает отчёты и скачивает общ�
 
   const firstAddress = await selectAddress(page, 'Красная площадь');
   await expect(page.locator('#report-title')).toHaveText(firstAddress);
-  for (const tab of ['forecast', 'finance', 'factors']) {
+  for (const tab of ['summary', 'finance', 'place', 'season']) {
     await page.locator(`#tab-${tab}`).click();
     await expect(page.locator(`#${tab}-pane`)).toBeVisible();
   }
+  await expect(page.locator('#season-status')).toContainText('доступен в живом расчёте');
 
   await page.getByRole('button', { name: 'Сравнить адреса' }).click();
   const secondAddress = await selectAddress(page, 'Тверская улица');
@@ -69,6 +70,7 @@ const address = {
   lon: 37.609908,
 };
 const secondAddress = { address: 'Арбат, 12', lat: 55.7502, lon: 37.5996 };
+const outsideRentSnapshot = { address: 'Профсоюзная улица, 100', lat: 55.642, lon: 37.526 };
 const profitable = {
   h3: '8911aa7a2c3ffff',
   populated: true,
@@ -91,9 +93,17 @@ const liveReport = {
   risk_level: 'medium',
   payback_months_p50: 31.5,
   capex_rub_p50: 460000,
-  factors: [],
-  competitors: [],
-  assumptions: [],
+  factors: [
+    { code: 'workers', name: 'Рабочие места', value: 325.5, unit: 'мест', effect_rub: 40000 },
+    { code: 'residents', name: 'Жители', value: 3089.7, unit: 'чел.', effect_rub: 20000 },
+    { code: 'cafes', name: 'Кофейни', value: 14, unit: 'шт.', effect_rub: -38000 },
+    { code: 'stops', name: 'Остановки', value: 2, unit: 'шт.', effect_rub: 50 },
+  ],
+  competitors: [{ name: 'Кофейня по соседству', distance_m: 82 }],
+  assumptions: [
+    { name: 'Индексация аренды', value: 0.065, unit: 'доля в год', source: null },
+    { name: 'Коэффициент', value: 1.2, unit: 'раз', source: null },
+  ],
 };
 
 async function fixture(name: string) {
@@ -111,7 +121,21 @@ test('Живая карта показывает ячейки, карточку 
     source: 'osm',
   };
   const base = await fixture('economics');
+  base.demand.district = 'Тверской';
+  base.metrics.payback_months.p50 = 21;
+  Object.assign(base.metrics.payback_horizons[0], {
+    share_paid: 0.605,
+    payback_months_when_paid: { p10: 5, p50: 11, p90: 18 },
+  });
+  const rent = base.assumptions.find(({ name }: { name: string }) =>
+    name.startsWith('Ставка аренды'),
+  );
+  Object.assign(rent, { name: 'Ставка аренды района Тверской', value: 12355 });
   const changed = await fixture('economics-plus-ten');
+  const financed = structuredClone(changed);
+  financed.credit.amount = 500000;
+  financed.monthly[0].dscr = 0.9;
+  financed.monthly[1].dscr = 1.4;
   const sensitivity = await fixture('sensitivity');
   const responses: Record<string, unknown> = {
     '/api/v1/health': {
@@ -135,6 +159,12 @@ test('Живая карта показывает ячейки, карточку 
     '/api/v1/competitors': [expectedCompetitor],
     '/api/v1/search': [address],
     '/api/v1/report': liveReport,
+    '/api/v2/norms/coffee': {
+      niche_norms: [
+        { code: 'seasonality', source: null },
+        { code: 'ramp_up_share', value: [0.35, 0.65, 0.95, 1] },
+      ],
+    },
     '/api/v2/sensitivity': sensitivity,
   };
   await page.route('**/basemap/style.json', (route) =>
@@ -146,6 +176,31 @@ test('Живая карта показывает ячейки, карточку 
       },
     }),
   );
+  await page.route('**/data/rent-moscow.js', (route) => {
+    const snapshot = {
+      districts: {
+        Тверской: {
+          type: 'center',
+          p10: 3958,
+          p50: 12355,
+          p90: 19499,
+          count: 27,
+          date: '2026-10',
+          note: '',
+          source: 'https://www.cian.ru/',
+        },
+      },
+      offers: [
+        { address: 'Дальнее объявление', lat: address.lat + 0.04 },
+        { address: 'Второе ближайшее', lat: address.lat + 0.023 },
+        { address: 'Первое ближайшее', lat: address.lat + 0.003 },
+      ].map((offer) => ({ ...offer, lon: address.lon, area: 55, rate: 4000, date: '2026-12-06' })),
+    };
+    return route.fulfill({
+      contentType: 'text/javascript',
+      body: `export default ${JSON.stringify(snapshot)};`,
+    });
+  });
   let releaseBoundaryResponse!: () => void;
   const boundaryGate = new Promise<void>((resolve) => {
     releaseBoundaryResponse = resolve;
@@ -156,18 +211,27 @@ test('Живая карта показывает ячейки, карточку 
   });
   const requests: {
     demand: { source: string; revenue_month?: { p50: number } };
+    premises: { rent_rub_m2_month?: number };
+    financing?: { loan_share: number };
   }[] = [];
   await page.route('**/api/**', (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     if (path === '/api/v1/search' && url.searchParams.get('q')?.includes('Арбат'))
       return route.fulfill({ json: [secondAddress] });
+    if (path === '/api/v1/search' && url.searchParams.get('q')?.includes('Профсоюзная'))
+      return route.fulfill({ json: [outsideRentSnapshot] });
     if (path === '/api/v2/economics') {
       const request = route.request().postDataJSON();
       requests.push(request);
       if (request.demand.lat === secondAddress.lat) return route.fulfill({ json: changed });
       return route.fulfill({
-        json: request.demand.source === 'revenue' ? changed : base,
+        json:
+          request.financing?.loan_share > 0
+            ? financed
+            : request.demand.source === 'revenue'
+              ? changed
+              : base,
       });
     }
     return route.fulfill({ json: responses[path] });
@@ -205,18 +269,62 @@ test('Живая карта показывает ячейки, карточку 
 
   await selectAddress(page, address.address);
   await expect(page.locator('#report-title')).toHaveText(address.address);
+  const payback =
+    'Окупается в 60,5% сценариев за 36 мес. Медиана срока 21 мес., среди окупившихся – 11 мес.';
+  await expect(page.locator('#report-payback')).toHaveText(payback);
+  await expect(page.locator('#top-factor-list li')).toHaveCount(3);
+  await expect(page.locator('#top-factor-list')).toContainText('Рабочие места · 326 мест');
+  await expect(page.locator('#top-factor-list')).toContainText('Жители · 3 090 чел.');
+  await page.getByRole('button', { name: 'Место', exact: true }).click();
+  await expect(page.locator('#district-rent-list')).toContainText('Тверской');
+  await expect(page.locator('#district-rent-list')).toContainText('Число объявлений27');
+  await expect(page.locator('#nearby-rent-caption')).toHaveText(
+    'Снимок на 06.12.2026, демонстрация',
+  );
+  await expect(page.locator('#nearby-rent-list li')).toHaveCount(2);
+  await expect(page.locator('#nearby-rent-list li').first()).toContainText('Первое ближайшее');
+  await expect(page.locator('#nearby-rent-list')).not.toContainText('Дальнее объявление');
+  await expect(page.locator('#competitor-list')).toContainText('Кофейня по соседству82 м');
+  await expect(page.locator('#assumption-list')).toContainText('Индексация аренды6,5% в год');
+  await expect(page.locator('#assumption-list')).toContainText('Коэффициент1,20 раз');
+  await page.getByRole('button', { name: 'Сезонность', exact: true }).click();
+  await expect(page.locator('#season-status')).toHaveText('Сезонность не подтверждена источником.');
+  await expect(page.locator('#season-monthly svg path')).toHaveCount(3);
+  await expect(page.locator('#season-cash .season-lowest')).toBeVisible();
+  await expect(page.locator('#season-dscr')).toBeHidden();
+  const firstMonth = base.monthly[0];
+  const firstExpenses = Math.round(firstMonth.revenue - firstMonth.net_profit)
+    .toLocaleString('ru-RU')
+    .replace(/\s/gu, ' ');
+  await expect(page.locator('#season-monthly circle.expenses title').first()).toHaveText(
+    `Месяц 1 · ${firstExpenses} ₽`,
+  );
+  await page.getByRole('button', { name: 'После выхода на план' }).click();
+  await expect(page.locator('#season-monthly circle.income title').first()).toContainText(
+    'Месяц 4 ·',
+  );
   await page.locator('#tab-finance').click();
-  await expect(page.locator('#economics-list')).toContainText('Окупится за 36 мес.24% сценариев');
-  await expect(page.locator('#economics-list')).toContainText('Окупится за 60 мес.47% сценариев');
+  await expect(page.locator('#finance-list')).toContainText(payback);
+  await expect(page.locator('#economics-list')).toContainText('Окупится за 36 мес.60,5% сценариев');
+  await expect(page.locator('#economics-list')).toContainText('Окупится за 60 мес.47,0% сценариев');
   await expect(page.locator('#cost-note')).toContainText('Расходы типичного сценария');
   await page.getByText('Что если', { exact: true }).click();
+  await expect(page.locator('#rent')).toHaveValue('12355');
+  await page.locator('#rent').fill('12000');
   await page.getByLabel('Изменение среднего чека, %').fill('10');
+  await page.getByLabel('Доля кредита во вложениях, %').fill('50');
   await page.getByRole('button', { name: 'Рассчитать сценарий' }).click();
   await expect(page.locator('#scenario-status')).toContainText('Выручка изменилась');
   expect(requests.map(({ demand }) => demand.source)).toEqual(['geostart', 'revenue']);
+  expect(requests[1].premises.rent_rub_m2_month).toBe(12000);
+  expect(requests[1].financing?.loan_share).toBe(0.5);
   expect(requests[1].demand.revenue_month?.p50).toBeCloseTo(
     base.demand.revenue_steady_month.p50 * 1.1,
   );
+  await page.getByRole('button', { name: 'Сезонность', exact: true }).click();
+  await expect(page.locator('#season-dscr')).toBeVisible();
+  await expect(page.locator('#season-dscr')).toContainText('Порог 1,25');
+  await expect(page.locator('#season-dscr circle.income title').first()).toContainText('0,90');
   const sensitivityRequest = page.waitForRequest('**/api/v2/sensitivity');
   expect(
     await downloadPdf(page, '#download-action', /^geostart-(?!comparison-).+\.pdf$/u),
@@ -224,9 +332,16 @@ test('Живая карта показывает ячейки, карточку 
   const exportRequest = (await sensitivityRequest).postDataJSON();
   expect(exportRequest.shift_share).toBe(0.2);
   expect(exportRequest.demand.source).toBe('revenue');
+  expect(exportRequest.financing.loan_share).toBe(0.5);
   expect(exportRequest.demand.revenue_month.p50).toBeCloseTo(
     base.demand.revenue_steady_month.p50 * 1.1,
   );
+
+  await page.locator('#tab-finance').click();
+  await page.getByRole('button', { name: 'Вернуть исходный расчёт' }).click();
+  await expect(page.locator('#rent')).toHaveValue('12355');
+  await expect(page.locator('#loan-share')).toHaveValue('');
+  await expect(page.locator('#scenario-status')).toContainText('Восстановлен исходный расчёт');
 
   await page.getByRole('button', { name: 'Сравнить адреса' }).click();
   await selectAddress(page, secondAddress.address);
@@ -238,6 +353,14 @@ test('Живая карта показывает ячейки, карточку 
     .replace(/\s/gu, ' ');
   await expect(npv.getByRole('cell').first()).toHaveText(expectedNpv + ' ₽');
   await downloadPdf(page, '#download-action', /^geostart-comparison-.+\.pdf$/u);
+  await page.getByRole('button', { name: 'Закрыть отчёт' }).click();
+  await selectAddress(page, outsideRentSnapshot.address);
+  await expect(page.locator('#report-title')).toHaveText(outsideRentSnapshot.address);
+  await page.getByRole('button', { name: 'Место', exact: true }).click();
+  await expect(page.locator('#nearby-rent-empty')).toHaveText(
+    'Рядом с адресом предложений в снимке нет, снимок охватывает Люблино, Марьино, Митино, Отрадное и Таганский район.',
+  );
+  await expect(page.locator('#nearby-rent-list li')).toHaveCount(0);
 });
 
 test('Кредитный специалист проверяет бизнес-план заёмщика', async ({ page }) => {
@@ -291,7 +414,10 @@ test('Кредитный специалист проверяет бизнес-п
   await page.keyboard.press('Escape');
 
   await selectAddress(page, address.address);
-  await page.getByRole('button', { name: 'Проверить заявку на кредит' }).click();
+  await page
+    .getByRole('group', { name: 'Раздел отчёта' })
+    .getByRole('button', { name: 'Проверить заявку на кредит' })
+    .click();
   const dialog = page.getByRole('dialog', { name: 'Проверка бизнес-плана' });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel('Выручка в месяц, ₽').fill('920000');
