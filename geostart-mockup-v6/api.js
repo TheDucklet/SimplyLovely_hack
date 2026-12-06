@@ -70,6 +70,7 @@ const geostartApi = (() => {
     report: (city, niche, lat, lon, premises = {}) =>
       request('/api/v1/report', { data: { city, niche, lat, lon, ...premises } }),
     economics: (data) => request('/api/v2/economics', { data }),
+    sensitivity: (data) => request('/api/v2/sensitivity', { data }),
     creditCheck: (data) => request('/api/v2/credit-check', { data }),
     creditProducts: () => request('/api/v2/credit-products'),
     me: () => request('/api/auth/me'),

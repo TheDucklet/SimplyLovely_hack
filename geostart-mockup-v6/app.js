@@ -366,7 +366,8 @@ function choose(x,y,name,focusReport = true) {
   const [cellAddress, distance] = current.cellAddresses[cellIndex];
   reportView.open({name: name || cellAddress, detailAddress: name, addressDistance: name ? null : distance,
     city: current.cityCode, cityName: city().name, niche: current.nicheCode, cellIndex,
-    nicheName: nicheSelect.selectedOptions[0].textContent, revenue: cell[4], payback: cell[5], profit: cell[6], detail: cellReport(cell)}, focusReport);
+    nicheName: nicheSelect.selectedOptions[0].textContent, revenue: cell[4], payback: cell[5], profit: cell[6],
+    detail: cellReport(cell), snapshotDate}, focusReport);
   mapValue.hidden = true;
   if (mobileViewport.matches) {
     const bounds = stage.getBoundingClientRect();
