@@ -70,6 +70,7 @@ const address = {
   lon: 37.609908,
 };
 const secondAddress = { address: 'Арбат, 12', lat: 55.7502, lon: 37.5996 };
+const outsideRentSnapshot = { address: 'Профсоюзная улица, 100', lat: 55.642, lon: 37.526 };
 const profitable = {
   h3: '8911aa7a2c3ffff',
   populated: true,
@@ -93,8 +94,8 @@ const liveReport = {
   payback_months_p50: 31.5,
   capex_rub_p50: 460000,
   factors: [
-    { code: 'workers', name: 'Рабочие места', value: 140, unit: 'мест', effect_rub: 40000 },
-    { code: 'residents', name: 'Жители', value: 265, unit: 'чел.', effect_rub: 20000 },
+    { code: 'workers', name: 'Рабочие места', value: 325.5, unit: 'мест', effect_rub: 40000 },
+    { code: 'residents', name: 'Жители', value: 3089.7, unit: 'чел.', effect_rub: 20000 },
     { code: 'cafes', name: 'Кофейни', value: 14, unit: 'шт.', effect_rub: -38000 },
     { code: 'stops', name: 'Остановки', value: 2, unit: 'шт.', effect_rub: 50 },
   ],
@@ -121,6 +122,11 @@ test('Живая карта показывает ячейки, карточку 
   };
   const base = await fixture('economics');
   base.demand.district = 'Тверской';
+  base.metrics.payback_months.p50 = 21;
+  Object.assign(base.metrics.payback_horizons[0], {
+    share_paid: 0.605,
+    payback_months_when_paid: { p10: 5, p50: 11, p90: 18 },
+  });
   const rent = base.assumptions.find(({ name }: { name: string }) =>
     name.startsWith('Ставка аренды'),
   );
@@ -170,6 +176,31 @@ test('Живая карта показывает ячейки, карточку 
       },
     }),
   );
+  await page.route('**/data/rent-moscow.js', (route) => {
+    const snapshot = {
+      districts: {
+        Тверской: {
+          type: 'center',
+          p10: 3958,
+          p50: 12355,
+          p90: 19499,
+          count: 27,
+          date: '2026-10',
+          note: '',
+          source: 'https://www.cian.ru/',
+        },
+      },
+      offers: [
+        { address: 'Дальнее объявление', lat: address.lat + 0.04 },
+        { address: 'Второе ближайшее', lat: address.lat + 0.023 },
+        { address: 'Первое ближайшее', lat: address.lat + 0.003 },
+      ].map((offer) => ({ ...offer, lon: address.lon, area: 55, rate: 4000, date: '2026-12-06' })),
+    };
+    return route.fulfill({
+      contentType: 'text/javascript',
+      body: `export default ${JSON.stringify(snapshot)};`,
+    });
+  });
   let releaseBoundaryResponse!: () => void;
   const boundaryGate = new Promise<void>((resolve) => {
     releaseBoundaryResponse = resolve;
@@ -188,6 +219,8 @@ test('Живая карта показывает ячейки, карточку 
     const path = url.pathname;
     if (path === '/api/v1/search' && url.searchParams.get('q')?.includes('Арбат'))
       return route.fulfill({ json: [secondAddress] });
+    if (path === '/api/v1/search' && url.searchParams.get('q')?.includes('Профсоюзная'))
+      return route.fulfill({ json: [outsideRentSnapshot] });
     if (path === '/api/v2/economics') {
       const request = route.request().postDataJSON();
       requests.push(request);
@@ -236,14 +269,21 @@ test('Живая карта показывает ячейки, карточку 
 
   await selectAddress(page, address.address);
   await expect(page.locator('#report-title')).toHaveText(address.address);
-  await expect(page.locator('#report-payback')).toHaveText(
-    'Окупается в 24,0% сценариев, обычно за 26 мес.',
-  );
+  const payback =
+    'Окупается в 60,5% сценариев за 36 мес. Медиана срока 21 мес., среди окупившихся – 11 мес.';
+  await expect(page.locator('#report-payback')).toHaveText(payback);
   await expect(page.locator('#top-factor-list li')).toHaveCount(3);
+  await expect(page.locator('#top-factor-list')).toContainText('Рабочие места · 326 мест');
+  await expect(page.locator('#top-factor-list')).toContainText('Жители · 3 090 чел.');
   await page.getByRole('button', { name: 'Место', exact: true }).click();
   await expect(page.locator('#district-rent-list')).toContainText('Тверской');
   await expect(page.locator('#district-rent-list')).toContainText('Число объявлений27');
-  await expect(page.locator('#nearby-rent-list li')).toHaveCount(5);
+  await expect(page.locator('#nearby-rent-caption')).toHaveText(
+    'Снимок на 06.12.2026, демонстрация',
+  );
+  await expect(page.locator('#nearby-rent-list li')).toHaveCount(2);
+  await expect(page.locator('#nearby-rent-list li').first()).toContainText('Первое ближайшее');
+  await expect(page.locator('#nearby-rent-list')).not.toContainText('Дальнее объявление');
   await expect(page.locator('#competitor-list')).toContainText('Кофейня по соседству82 м');
   await expect(page.locator('#assumption-list')).toContainText('Индексация аренды6,5% в год');
   await expect(page.locator('#assumption-list')).toContainText('Коэффициент1,20 раз');
@@ -264,7 +304,8 @@ test('Живая карта показывает ячейки, карточку 
     'Месяц 4 ·',
   );
   await page.locator('#tab-finance').click();
-  await expect(page.locator('#economics-list')).toContainText('Окупится за 36 мес.24,0% сценариев');
+  await expect(page.locator('#finance-list')).toContainText(payback);
+  await expect(page.locator('#economics-list')).toContainText('Окупится за 36 мес.60,5% сценариев');
   await expect(page.locator('#economics-list')).toContainText('Окупится за 60 мес.47,0% сценариев');
   await expect(page.locator('#cost-note')).toContainText('Расходы типичного сценария');
   await page.getByText('Что если', { exact: true }).click();
@@ -312,6 +353,14 @@ test('Живая карта показывает ячейки, карточку 
     .replace(/\s/gu, ' ');
   await expect(npv.getByRole('cell').first()).toHaveText(expectedNpv + ' ₽');
   await downloadPdf(page, '#download-action', /^geostart-comparison-.+\.pdf$/u);
+  await page.getByRole('button', { name: 'Закрыть отчёт' }).click();
+  await selectAddress(page, outsideRentSnapshot.address);
+  await expect(page.locator('#report-title')).toHaveText(outsideRentSnapshot.address);
+  await page.getByRole('button', { name: 'Место', exact: true }).click();
+  await expect(page.locator('#nearby-rent-empty')).toHaveText(
+    'Рядом с адресом предложений в снимке нет, снимок охватывает Люблино, Марьино, Митино, Отрадное и Таганский район.',
+  );
+  await expect(page.locator('#nearby-rent-list li')).toHaveCount(0);
 });
 
 test('Кредитный специалист проверяет бизнес-план заёмщика', async ({ page }) => {

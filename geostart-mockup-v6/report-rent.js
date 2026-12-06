@@ -1,5 +1,6 @@
 const reportRent = (() => {
   const maxOffers = 5;
+  const nearbyRadiusMeters = 3000;
   const metersPerKilometer = 1000;
   const earthRadiusMeters = 6_371_000;
   const radiansPerDegree = Math.PI / 180;
@@ -18,7 +19,7 @@ const reportRent = (() => {
   }
 
   function closest(offers, point) {
-    if (!Number.isFinite(point?.lat) || !Number.isFinite(point?.lon)) return [];
+    if (!Number.isFinite(point?.lat) || !Number.isFinite(point?.lon)) return null;
     const latitude = point.lat * radiansPerDegree;
     return offers.map((offer) => {
       const offerLatitude = offer.lat * radiansPerDegree;
@@ -27,6 +28,7 @@ const reportRent = (() => {
         Math.cos(latitude) * Math.cos(offerLatitude) * Math.sin(deltaLongitude / 2) ** 2;
       return {...offer, distance: 2 * earthRadiusMeters * Math.asin(Math.sqrt(Math.min(1, chord)))};
     })
+      .filter(({distance}) => distance <= nearbyRadiusMeters)
       .sort((first, second) => first.distance - second.distance).slice(0, maxOffers);
   }
 

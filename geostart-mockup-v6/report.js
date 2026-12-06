@@ -7,6 +7,7 @@ const reportView = (() => {
   const percentFormat = new Intl.NumberFormat('ru-RU', {minimumFractionDigits: 1, maximumFractionDigits: 1});
   const ratioFormat = new Intl.NumberFormat('ru-RU', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const rubles = (value) => value == null ? '—' : `${money.format(Math.round(value)).replace(/\u00a0/g, ' ')} ₽`;
+  const factorCountUnits = new Set(['чел.', 'мест']);
   const months = (value) => value == null ? 'Не окупается' : `${money.format(value)} мес.`;
   const percent = (share) => `${percentFormat.format(share * 100)}%`;
   const prosePercent = (text) => text.replace(/(\d+(?:[,.]\d+)?)\s*%/gu,
@@ -21,6 +22,7 @@ const reportView = (() => {
   const maxFactors = 3;
   const defaultCompetitorCount = 5;
   const rentPrefix = 'Ставка аренды района ';
+  const emptyRentSnapshot = 'Рядом с адресом предложений в снимке нет, снимок охватывает Люблино, Марьино, Митино, Отрадное и Таганский район.';
   const sensitivityShift = 0.2;
   const comparisonRows = ['Выручка в месяц, p50', 'Расходы в месяц', 'Прибыль в месяц, p50', 'NPV, p50',
     'Окупаемость', 'Доля окупившихся за 36 мес.', 'Риск'];
@@ -151,7 +153,6 @@ const reportView = (() => {
       record.detail?.assumptions?.find(({name}) => name.startsWith(rentPrefix))?.name.slice(rentPrefix.length);
     const district = snapshot?.districts[zone];
     const point = record.point ?? record.detail?.location;
-    const offers = reportRent.closest(snapshot?.offers ?? [], point);
     set('district-rent-status', district ? '' : 'Для выбранного участка нет отдельной выборки ставок района.');
     if (district) {
       const applied = modelRent(record);
@@ -165,13 +166,17 @@ const reportView = (() => {
       details('district-rent-list', items);
       set('district-rent-status', district.note);
     }
-    if (offers.length) {
-      const collected = [...new Set(offers.map(({date}) => date))].sort().map(reportRent.displayDate).join(', ');
-      set('nearby-rent-caption', `Снимок на 01.12, демонстрация. Объявления собраны ${collected}.`);
-      details('nearby-rent-list', offers.map(({address, area, rate, distance, url}) => [address,
-        `${distanceFormat.format(area)} м² · ${rubles(rate)}/м² в месяц · ${reportRent.distanceLabel(distance)}`, url]));
-      byId('nearby-rent').hidden = false;
-    }
+    if (!snapshot?.offers.length) return;
+    const offers = reportRent.closest(snapshot.offers, point);
+    const snapshotDate = snapshot.offers.map(({date}) => date).sort().at(-1);
+    set('nearby-rent-caption', `Снимок на ${reportRent.displayDate(snapshotDate)}, демонстрация`);
+    const list = byId('nearby-rent-list');
+    list.replaceChildren();
+    set('nearby-rent-empty', offers === null ? 'Для адреса без координат расстояние до предложений недоступно.' :
+      offers.length ? '' : emptyRentSnapshot);
+    if (offers?.length) details('nearby-rent-list', offers.map(({address, area, rate, distance, url}) => [address,
+      `${distanceFormat.format(area)} м² · ${rubles(rate)}/м² в месяц · ${reportRent.distanceLabel(distance)}`, url]));
+    byId('nearby-rent').hidden = false;
   }
 
   async function displaySeason(record) {
@@ -235,10 +240,14 @@ const reportView = (() => {
     if (!economics) return months(fallback);
     const horizon = economics.metrics.payback_horizons?.find(({months: length}) => length === mainHorizon);
     const share = horizon?.share_paid ?? (1 - economics.metrics.probability_no_payback);
-    const duration = horizon ? horizon.payback_months_when_paid?.p50 : economics.metrics.payback_months_when_paid?.p50;
     if (!Number.isFinite(share)) return months(fallback);
-    const paid = `Окупается в ${percent(share)} сценариев`;
-    return duration == null ? `${paid} за ${mainHorizon} мес.` : `${paid}, обычно за ${months(duration)}`;
+    const paid = `Окупается в ${percent(share)} сценариев за ${mainHorizon} мес.`;
+    const all = economics.metrics.payback_months?.p50;
+    const paidOnly = horizon ? horizon.payback_months_when_paid?.p50 : economics.metrics.payback_months_when_paid?.p50;
+    if (all != null && paidOnly != null) return `${paid} Медиана срока ${months(all)}, среди окупившихся – ${months(paidOnly)}`;
+    if (all != null) return `${paid} Медиана срока ${months(all)}`;
+    if (paidOnly != null) return `${paid} Среди окупившихся – ${months(paidOnly)}`;
+    return paid;
   }
 
   function displayEconomics(record) {
@@ -250,7 +259,7 @@ const reportView = (() => {
     rows('economics-list', [
       ['Горизонт расчёта', `${horizon} мес.`], ['Выручка в месяц', rubles(demand.revenue_steady_month.p50)],
       ['Прибыль в месяц', rubles(metrics.profit_steady_month.p50)], ['Дисконтированный результат (NPV)', rubles(metrics.npv.p50)],
-      ['Окупаемость', months(metrics.payback_months.p50)], ...paybackRows(metrics.payback_horizons),
+      ...paybackRows(metrics.payback_horizons),
       ...(typeof rent === 'number' ? [['Ставка аренды за м² в месяц', rubles(rent)]] : []),
       ['Налоговый режим', prosePercent(tax.name)],
       ...(credit.amount > 0 ? [['Кредит', rubles(credit.amount)], ['Ставка кредита', percent(credit.rate_annual)],
@@ -268,7 +277,7 @@ const reportView = (() => {
       `прибыль ${rubles(result.typical.profit)}. В «Итоге» показаны медианы по всем сценариям.` : '');
     byId('cost-note').hidden = !result.typical;
     rows('finance-list', [['Прибыль в месяц', rubles(result.profit)],
-      ['Капитальные затраты', rubles(result.capex)], ['Окупаемость', months(result.payback)]]);
+      ['Капитальные затраты', rubles(result.capex)], ['Окупаемость', paybackLabel(record.scenario ?? record.economics, result.payback)]]);
     displayEconomics(record);
   }
 
@@ -336,7 +345,10 @@ const reportView = (() => {
     const factors = mapCell
       ? data.signals.map(([name, value, unit]) => [name, `${money.format(value)}${unit ? ' ' + unit : ''}`])
       : [...(data?.factors ?? [])].sort((a, b) => Math.abs(b.effect_rub) - Math.abs(a.effect_rub))
-        .map((factor) => [`${factor.name} · ${distanceFormat.format(factor.value)} ${factor.unit}`, `${factor.effect_rub > 0 ? '+' : ''}${rubles(factor.effect_rub)}`]);
+        .map(({name, value, unit, effect_rub: effect}) => {
+          const format = factorCountUnits.has(unit) ? money : distanceFormat;
+          return [`${name} · ${format.format(value).replace(/\u00a0/g, ' ')} ${unit}`, `${effect > 0 ? '+' : ''}${rubles(effect)}`];
+        });
     byId('top-factors').hidden = !factors.length;
     details('top-factor-list', factors.slice(0, maxFactors));
     details('factor-list', factors);
