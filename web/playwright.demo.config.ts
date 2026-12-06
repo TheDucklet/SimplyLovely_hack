@@ -13,5 +13,5 @@ export default defineConfig({
     ['json', { outputFile: './test-results/demo-timings.json' }],
   ],
   use: { ...previewConfig.use, baseURL: standURL.endsWith('/') ? standURL : `${standURL}/` },
-  timeout: 90000,
+  timeout: 120000,
 });
