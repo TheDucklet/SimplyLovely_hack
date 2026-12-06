@@ -149,3 +149,27 @@ benchmarks:
     p90: 1100000
     source: "https://topfranchise.ru/products/franshiza-seti-kofeen-one-price-coffee/"
     note: "ориентир месячной выручки кофейни в региональном городе на 2026 год (по данным One Price Coffee выручка малого формата составляет от 504 тыс. руб. в месяц)"
+  revenue_rub_month_saint_petersburg:
+    p10: 550000
+    p50: 950000
+    p90: 1550000
+    source: "https://alterainvest.ru/products/detail/16969736/"
+    note: "объявление о продаже действующей малой кофейни в Санкт-Петербурге со средней выручкой 600 000 руб. в месяц, p50 и p90 пересчитаны от ориентира Москвы с коэффициентом 0,86 по соотношению чеков, оценка, источник подобрал чат-бот по промту S3-М5 06.12.2026"
+  revenue_rub_month_novosibirsk:
+    p10: 450000
+    p50: 780000
+    p90: 1250000
+    source: "https://businessmens.ru/franchise/word/kofeynya"
+    note: "данные франчайзера, выручка точек Coffee Like 150 000-1 300 000 руб., DO.BRO COFFEE 231 000-407 000 руб., p50 между несетевыми точками и сетевыми около 1 010 000 руб., S3-М5 06.12.2026"
+  revenue_rub_month_yekaterinburg:
+    p10: 450000
+    p50: 800000
+    p90: 1300000
+    source: "https://businessmens.ru/franchise/word/kofeynya"
+    note: "данные франчайзера, выручка точек Coffee Like до 1 300 000 руб., финмодель Кофелайк 1 263 474 руб. в месяц для p90, p50 между несетевыми и сетевыми точками, S3-М5 06.12.2026"
+  revenue_rub_month_yaroslavl:
+    p10: 380000
+    p50: 650000
+    p90: 1100000
+    source: "https://topfranchise.ru/products/franshiza-seti-kofeen-one-price-coffee/"
+    note: "данные франчайзера, выручка малого формата One Price Coffee от 504 000 руб., Ярославль принят сопоставимым с Тулой, значения совпадают с ориентиром Тулы, оценка, S3-М5 06.12.2026"
