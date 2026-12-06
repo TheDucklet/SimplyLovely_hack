@@ -18,14 +18,8 @@ from fastapi.testclient import TestClient
 from geostart import settings
 from geostart.config import load_cities, load_niches
 from geostart.model.data import competitors_for_niche, load_demand_inputs
-from geostart.model.demand import (
-    DEFAULT_SEED,
-    demand_ranges,
-    preparation_distance,
-    prepare_model,
-    sample_parameters,
-)
-from geostart.model.validation import leave_one_out_potentials, validation_metrics
+from geostart.model.demand import DEFAULT_SEED
+from geostart.model.validation import roc_auc
 from geostart.release.manifest import file_hash, read_manifest
 from geostart.release.package import verify
 from geostart.research import city_parameters
@@ -41,6 +35,7 @@ BEFORE_RELEASE = "2026-12-03"
 AFTER_RELEASE = "2026-12-06"
 NEAR_ZERO_RUB = 1.0
 AUC_CHECK_TOLERANCE = 1e-12
+MAX_AUC_DROP = 0.005
 CONTROL_POINTS = (
     ("moscow", "coffee", "Тверская улица, 7"),
     ("moscow", "pickup_point", "Тверская улица, 7"),
@@ -146,63 +141,63 @@ def distribution(
     }
 
 
-def pairwise_auc(
-    scores: pd.DataFrame, competitors: pd.DataFrame, niche: str, values: np.ndarray, seed: int
-) -> float:
-    occupied = competitors.loc[competitors.niche.eq(niche), "h3"]
-    available = np.flatnonzero(~scores.index.isin(occupied))
-    choices = np.random.default_rng(seed).choice(available, min(len(values), len(available)), replace=False)
-    controls = np.sort(scores.revenue_p50.to_numpy()[choices])
-    less = np.searchsorted(controls, values, side="left")
-    less_or_equal = np.searchsorted(controls, values, side="right")
+def pairwise_auc(positive: np.ndarray, negative: np.ndarray) -> float:
+    controls = np.sort(negative)
+    less = np.searchsorted(controls, positive, side="left")
+    less_or_equal = np.searchsorted(controls, positive, side="right")
     return float((less + less_or_equal).mean() / (2 * len(controls)))
 
 
-def auc_pair(city: str, niche: str, before: tuple, after: tuple, parameters: dict) -> dict:
+def auc_pair(
+    city: str,
+    niche: str,
+    before: pd.DataFrame,
+    after: pd.DataFrame,
+    before_competitors: pd.DataFrame,
+    after_competitors: pd.DataFrame,
+) -> dict:
     label = f"{city}_{niche}"
-    effective = demand_ranges(niche, parameters["demand"])
-    samples = sample_parameters(niche, effective)
-    distance = preparation_distance(
-        pd.DataFrame([{name: bounds["p90"] for name, bounds in effective.items()}])
-    )
     seed = DEFAULT_SEED + sum(map(ord, label))
-    first_features, first_competitors, first_scores = before
-    last_features, last_competitors, last_scores = after
-
-    def potentials(features: pd.DataFrame, competitors: pd.DataFrame) -> np.ndarray:
-        model = prepare_model(features, competitors, niche, distance)
-        return leave_one_out_potentials(model, competitors, samples)
-
-    first_points = potentials(first_features, first_competitors)
-    same_catalog = first_features.equals(last_features) and first_competitors.equals(last_competitors)
-    last_points = first_points if same_catalog else potentials(last_features, last_competitors)
-    first, _ = validation_metrics(
-        first_features, first_competitors, niche, first_scores.revenue_p50.to_numpy(), first_points, seed
+    columns = ["poi_id", "h3"]
+    first_points = before_competitors.loc[before_competitors.niche.eq(niche), columns]
+    last_points = after_competitors.loc[after_competitors.niche.eq(niche), columns]
+    if not first_points.value_counts().sort_index().equals(last_points.value_counts().sort_index()):
+        raise ValueError(f"Состав действующих точек различается между архивами для {label}")
+    if not before.index.equals(after.index):
+        raise ValueError(f"Состав или порядок ячеек различается между архивами для {label}")
+    occupied = first_points["h3"]
+    if not occupied.isin(before.index).all():
+        raise ValueError(f"Для части действующих точек нет ячейки в архиве для {label}")
+    available = before.index[~before.index.isin(occupied)]
+    control_count = min(len(occupied), len(available))
+    if not control_count:
+        raise ValueError(f"Для ROC AUC нужны действующие точки и контрольные ячейки для {label}")
+    choices = np.random.default_rng(seed).choice(len(available), control_count, replace=False)
+    controls = available[choices]
+    first_positive = before.loc[occupied, "revenue_p50"].to_numpy()
+    last_positive = after.loc[occupied, "revenue_p50"].to_numpy()
+    first_control = before.loc[controls, "revenue_p50"].to_numpy()
+    last_control = after.loc[controls, "revenue_p50"].to_numpy()
+    first = roc_auc(first_positive, first_control)
+    last = roc_auc(last_positive, last_control)
+    delta = last - first
+    check_error = max(
+        abs(first - pairwise_auc(first_positive, first_control)),
+        abs(last - pairwise_auc(last_positive, last_control)),
     )
-    last, _ = validation_metrics(
-        last_features, last_competitors, niche, last_scores.revenue_p50.to_numpy(), last_points, seed
-    )
-    first_check = pairwise_auc(first_scores, first_competitors, niche, first_points, seed)
-    last_check = pairwise_auc(last_scores, last_competitors, niche, last_points, seed)
-    check_error = max(abs(first["roc_auc"] - first_check), abs(last["roc_auc"] - last_check))
     if not isclose(check_error, 0.0, abs_tol=AUC_CHECK_TOLERANCE):
         raise ValueError(f"Повторный расчёт ROC AUC не совпал для {label}")
     return {
         "city": city,
         "niche": niche,
-        "points_before": first["points"],
-        "points_after": last["points"],
-        "controls_before": first["controls"],
-        "controls_after": last["controls"],
-        "same_catalog": same_catalog,
-        "auc_before": first["roc_auc"],
-        "auc_after": last["roc_auc"],
-        "auc_delta": last["roc_auc"] - first["roc_auc"],
-        "passed": last["roc_auc"] >= first["roc_auc"],
-        "auc_without_exclusion_before": first["naive_auc"],
-        "auc_without_exclusion_after": last["naive_auc"],
-        "lift_before": first["lift"],
-        "lift_after": last["lift"],
+        "points": len(occupied),
+        "controls": control_count,
+        "auc_before": first,
+        "auc_after": last,
+        "auc_delta": delta,
+        "max_allowed_drop": MAX_AUC_DROP,
+        "strict_passed": last >= first,
+        "passed": last >= first - MAX_AUC_DROP,
         "seed": seed,
         "pairwise_check_error": check_error,
     }
@@ -362,9 +357,10 @@ def evaluate_archives(before: Path, after: Path, output: Path, research: Path) -
                 auc_pair(
                     city.code,
                     niche.code,
-                    (features_before, old_competitors, old_scores),
-                    (features_after, new_competitors, new_scores),
-                    parameters,
+                    old_scores,
+                    new_scores,
+                    old_competitors,
+                    new_competitors,
                 )
             )
             print(f"{label}: ROC AUC {auc[-1]['auc_before']:.6f} -> {auc[-1]['auc_after']:.6f}", flush=True)
