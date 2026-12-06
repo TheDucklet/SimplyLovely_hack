@@ -104,6 +104,7 @@ docker compose -f compose.demo.yml up -d --build --wait
 | [docs/contracts.md](docs/contracts.md) | схемы данных, интерфейс модели, HTTP API v1 и v2 |
 | [docs/api.md](docs/api.md) | режимы работы API и заглушки |
 | [docs/economics.md](docs/economics.md) | финансовый движок, налоги, кредит, нормативы |
+| [docs/model-quality.md](docs/model-quality.md) | карточка качества модели – критерии, ROC AUC, сверка с отчётностью кофеен, покрытие данных |
 | [docs/api-v2.openapi.json](docs/api-v2.openapi.json) | контракт API v2 в формате OpenAPI |
 | [docs/web.md](docs/web.md) | интерфейс, настройки, запуск и сборка |
 | [docs/data-sources.md](docs/data-sources.md) | источники данных и способы оценки признаков |
