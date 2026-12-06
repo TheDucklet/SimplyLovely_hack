@@ -98,6 +98,7 @@ const geostartPdf = (() => {
       costs: steady
         ? costValues(steady)
         : (snapshot.costs ?? detail?.costs_month),
+      typical: steady ? { revenue: steady.revenue, profit: steady.profit } : null,
       investment: economics?.investment?.total?.p50,
       capital:
         economics?.investment?.capex ?? snapshot.capex ?? detail?.capex_rub_p50,
@@ -151,7 +152,10 @@ const geostartPdf = (() => {
       ["Выручка в месяц, p10", money(model.revenue.p10)],
       ["Выручка в месяц, p50", money(model.revenue.p50)],
       ["Выручка в месяц, p90", money(model.revenue.p90)],
-      ["Расходы в месяц", money(model.costs?.total)],
+      [
+        "Расходы в месяц",
+        money(model.typical ? model.revenue.p50 - model.profit : model.costs?.total),
+      ],
       ["Прибыль в месяц, p50", money(model.profit)],
       ["Вложения", money(model.investment ?? model.capital)],
       ["NPV, p50", money(model.npv)],
@@ -426,6 +430,18 @@ const geostartPdf = (() => {
     return [
       title("Расходы и вложения"),
       ...(costs.length ? labeled("Расходы типового месяца", costs) : []),
+      ...(costs.length && model.typical
+        ? [
+            {
+              text:
+                `Статьи расходов относятся к типичному сценарию с выручкой ${money(model.typical.revenue)} ` +
+                `и прибылью ${money(model.typical.profit)} в месяц. В сводке на первой странице – медианы по всем сценариям.`,
+              fontSize: 9,
+              color: "#475c53",
+              margin: [0, 4, 0, 0],
+            },
+          ]
+        : []),
       ...(economics?.tax
         ? [
             heading("Налоговый режим"),
