@@ -87,7 +87,11 @@ costs:
     p50: 2
     p90: 3
     source: "https://www.sravni.ru/registraciya-ip-yur-lic/info/kak-otkryt-pvz-wildberries-v-2026-godu/"
-    note: "два оператора в сменном графике 2/2 при ежедневной работе с 9:00 до 21:00, третий сотрудник на пиковые нагрузки (обзор Сравни.ру, обновлено 06.10.2026)"
+    note: "два оператора в сменном графике 2/2 при ежедневной работе с 9:00 до 21:00, третий сотрудник на пиковые нагрузки (обзор Сравни.ру, обновлено 06.10.2026). Формат S3-М2 – мультибрендовый пункт выдачи Wildberries и Ozon с общей клиентской зоной, 25-55 м², 84 часа в неделю, общий график на обе сети"
+  owner_works:
+    value: true
+    source: "https://www.unicon.ru/insights/unicon-v-smi/PVZ_is_under_the_gun_marketplaces_get_ready/"
+    note: "владелец работает на точке сам, пример Ozon https://seller.ozon.ru/media/beginners/tarify-dlya-pvz-ozon/ описывает владельца в смене, S3-М2 06.12.2026"
   wage_profession: pickup_operator
   cogs_share_of_revenue:
     p10: 0.01
