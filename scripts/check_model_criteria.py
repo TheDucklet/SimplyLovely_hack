@@ -120,6 +120,13 @@ def distribution(
     model_median = float(observed.median()) if len(observed) else None
     benchmark = float(reference["p50"]) if reference else None
     delta = (model_median - benchmark) / benchmark if benchmark and model_median is not None else None
+    benchmark_passed = None if delta is None else abs(delta) <= BENCHMARK_DELTA
+    if benchmark is None:
+        benchmark_status = "нет ориентира"
+    elif benchmark_passed is None:
+        benchmark_status = "не проверено"
+    else:
+        benchmark_status = "в пределах ±25%" if benchmark_passed else "вне пределов ±25%"
     return {
         "city": city,
         "niche": niche,
@@ -134,7 +141,8 @@ def distribution(
         "benchmark_p50": benchmark,
         "benchmark_source": reference.get("source") if reference else None,
         "deviation_share": delta,
-        "benchmark_passed": abs(delta) <= BENCHMARK_DELTA if delta is not None else None,
+        "benchmark_passed": benchmark_passed,
+        "benchmark_status": benchmark_status,
     }
 
 
@@ -236,6 +244,29 @@ def get_json(client: TestClient, path: str, **kwargs: Any) -> Any:
     return response.json()
 
 
+def map_control(client: TestClient, data: Path, city: str, niche: str, cell: str) -> dict:
+    lat, lon = h3.cell_to_latlng(cell)
+    scores = pd.read_parquet(data / "scores" / f"{city}_{niche}.parquet", columns=["h3", "profit_p50"])
+    archived = float(scores.loc[scores.h3.eq(cell), "profit_p50"].item())
+    report = get_json(
+        client,
+        "/api/v2/economics",
+        json={"city": city, "niche": niche, "demand": {"source": "geostart", "lat": lat, "lon": lon}},
+    )
+    current = report["metrics"]["profit_steady_month"]["p50"]
+    difference = current - archived
+    relative = abs(difference) / max(abs(archived), NEAR_ZERO_RUB)
+    return {
+        "map_center_lat": lat,
+        "map_center_lon": lon,
+        "map_profit_p50": archived,
+        "map_center_profit_v2": current,
+        "map_difference_rub": difference,
+        "map_difference_share": relative,
+        "map_passed": relative <= PROFIT_DELTA,
+    }
+
+
 def control_results(data: Path) -> list[dict]:
     os.environ.update(
         GEOSTART_DATA_DIR=str(data),
@@ -274,13 +305,15 @@ def control_results(data: Path) -> list[dict]:
             economics_profit = v2["metrics"]["profit_steady_month"]["p50"]
             difference = economics_profit - report_profit
             relative = abs(difference) / max(abs(report_profit), NEAR_ZERO_RUB)
+            cell = v1["location"]["h3"]
+            map_result = map_control(client, data, city, niche, cell)
             rows.append(
                 {
                     "city": city,
                     "niche": niche,
                     "address": address,
                     **location,
-                    "h3": v1["location"]["h3"],
+                    "h3": cell,
                     **premises,
                     "profit_v1": report_profit,
                     "profit_v2": economics_profit,
@@ -295,11 +328,13 @@ def control_results(data: Path) -> list[dict]:
                         point["lat"], point["lon"], h3.get_resolution(v1["location"]["h3"])
                     ),
                     "risk_v1": v1["risk_level"],
+                    **map_result,
                 }
             )
             print(
                 f"{city} {niche} {address}: v1 {report_profit:.2f}, "
-                f"v2 {economics_profit:.2f}, разница {relative:.6%}",
+                f"v2 {economics_profit:.2f}, разница {relative:.6%}, "
+                f"карта и центр H3 {map_result['map_difference_share']:.6%}",
                 flush=True,
             )
     finally:
@@ -357,7 +392,13 @@ def main() -> None:
                 open_release(args.after, after, AFTER_RELEASE),
             ],
         )
-        write_rows(args.output_dir / "parameters.csv", provenance(research))
+        parameters = provenance(research)
+        write_rows(args.output_dir / "parameters.csv", parameters)
+        write_rows(
+            args.output_dir / "missing_sources.csv",
+            [row for row in parameters if not row["passed"]],
+            tuple(parameters[0]),
+        )
         write_rows(args.output_dir / "controls.csv", control_results(after))
         evaluate_archives(before, after, args.output_dir, research)
 
