@@ -56,7 +56,7 @@ body { font-weight: 500; }
 .report-place { color: var(--muted); font-weight: 600; font-size: 12px; margin: 4px 0 0; }
 .report-address-note { color: var(--muted); font-size: 11px; margin: 5px 0 0; line-height: 1.35; }
 .report-head .icon-button { flex: none; }
-.report-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px 5px; border-bottom: 1px solid var(--line); padding: 0 19px 8px; }
+.report-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; border-bottom: 1px solid var(--line); padding: 0 19px 8px; }
 .report-nav button { padding: 0 3px; min-height: 44px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 750; }
 .report-nav button[aria-pressed="true"] { background: #dcebe1; color: #195c50; }
 .report-nav button:hover { background: #edf2eb; color: #116a58; }
@@ -64,6 +64,8 @@ body { font-weight: 500; }
 .report-body { padding: 15px 20px 12px; min-height: 0; overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .report-section { margin-top: 17px; }
 .report-body h3 { margin: 0 0 10px; font-size: 15px; font-weight: 800; letter-spacing: -.035em; }
+.report-body > section > .report-section:first-child { margin-top: 0; }
+.report-verdict { margin: 0 0 12px; font-size: 14px; font-weight: 750; line-height: 1.4; }
 .revenue-tile { padding: 14px 15px 12px; border-radius: 13px; background: #173d35; color: #f7fcf6; }
 .revenue-top { display: flex; align-items: center; justify-content: space-between; gap: 7px; font-size: 12px; color: #d0e5d9; font-weight: 700; }
 .revenue-tile > strong { display: block; font-size: clamp(27px, 2.65vw, 38px); font-weight: 800; line-height: 1.2; letter-spacing: -.065em; font-variant-numeric: tabular-nums; margin-top: 4px; }
@@ -103,18 +105,41 @@ body { font-weight: 500; }
 .detail-list strong { font-size: 11px; white-space: nowrap; }
 .detail-list a { text-decoration: underline; text-underline-offset: 3px; }
 .source-list strong, .source-list a { flex: 0 1 47%; text-align: right; white-space: normal; overflow-wrap: anywhere; }
-.forecast-chart { display: grid; gap: 18px; margin: 14px 0; padding: 16px; border: 1px solid #dce6dc; border-radius: 12px; background: #f1f5ee; list-style: none; }
-.forecast-chart li > div { display: flex; justify-content: space-between; gap: 7px; align-items: baseline; font-size: 12px; }
-.forecast-chart b { display: inline-block; min-width: 30px; color: #246457; }
-.forecast-chart strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.forecast-chart i { display: block; height: 7px; margin-top: 7px; border-radius: 6px; background: #dae6db; overflow: hidden; }
-.forecast-chart i::before { content: ''; display: block; height: 100%; width: var(--forecast-width, 0%); border-radius: inherit; background: #6ca491; }
-.forecast-chart [data-percentile="p50"] i::before { background: #277660; }
+#district-rent-list strong { text-align: right; white-space: normal; }
+.rent-offer-list li { display: grid; gap: 2px; }
+.rent-offer-list a { font-size: 11px; font-weight: 700; }
+.season-period { display: grid; grid-template-columns: 2fr 3fr; gap: 4px; border-radius: 9px; padding: 3px; background: var(--field); }
+.season-period button { background: transparent; color: var(--muted); min-height: 38px; border: 0; border-radius: 7px; padding: 3px 6px; font-size: 12px; font-weight: 750; }
+.season-period button[aria-pressed="true"] { background: var(--paper); color: var(--blue); box-shadow: 0 1px 4px #163b2720; }
+.season-period button:not(:disabled):hover { color: var(--blue); }
+.season-period button:disabled { opacity: .48; cursor: default; }
+.season-chart { margin-top: 12px; padding: 12px 9px 8px; border: 1px solid var(--line); border-radius: 11px; }
+.season-chart h3 { margin: 0 4px 2px; }
+.season-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.season-chart svg text { fill: var(--muted); stroke: none; font: 10px Manrope, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; }
+.season-gridline { stroke: var(--line); }
+.season-zero { stroke: #8e9c92; }
+.season-threshold { stroke: #a04924; stroke-width: 1.5; stroke-dasharray: 4 3; }
+.season-line { fill: none; stroke: var(--series-color); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.season-line.expenses { stroke-dasharray: 5 3; }
+.season-point { fill: var(--series-color); stroke: none; }
+.season-lowest { fill: #a43838; stroke: var(--paper); stroke-width: 1.4; }
+.season-chart .income { --series-color: #127260; }
+.season-chart .expenses, .season-chart .threshold { --series-color: #a04924; }
+.season-chart .profit, .season-chart .cash { --series-color: #275b9b; }
+.season-legend { display: flex; flex-wrap: wrap; gap: 3px 12px; margin: 0 4px; padding: 0; list-style: none; color: var(--muted); font-size: 10px; font-weight: 700; }
+.season-legend:empty { display: none; }
+.season-legend li::before { content: ''; display: inline-block; margin-right: 4px; width: 10px; border-top: 2px solid var(--series-color); vertical-align: middle; }
+.season-legend .expenses::before, .season-legend .threshold::before { border-top-style: dashed; }
+.season-chart .report-note { margin: 4px; }
+.season-extremes > div { min-height: 54px; }
 .competition-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .competition-heading h3 { margin-bottom: 0; }
 .competition-heading strong { font-size: 15px; color: var(--blue); font-variant-numeric: tabular-nums; }
 .competition-note { margin: 5px 0 10px; }
 .competitor-list li { padding-block: 9px; }
+#more-competitors summary { color: var(--blue); cursor: pointer; font-size: 12px; font-weight: 750; }
+#competitor-list:has(+ #more-competitors:not([hidden])) { margin-bottom: 8px; }
 .compare-stops, .compare-exports { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-block: 12px; }
 .compare-stops > div { display: grid; gap: 4px; padding: 9px; background: var(--field); border-radius: 8px; }
 .compare-stops span { font-size: 10px; color: var(--muted); }
@@ -136,6 +161,7 @@ body { font-weight: 500; }
   .map-frame[data-mode="compare"][data-waiting="true"] .report { height: min(38svh, 345px); }
   .map-frame[data-mode="compare"][data-waiting="true"] .report-nav { display: none; }
   .report-head { padding-top: 15px; }
+  .report-nav { padding-inline: 12px; }
   .report h2 { font-size: 23px; }
   .report-actions { padding-bottom: max(11px, env(safe-area-inset-bottom)); }
   .legend { left: 11px; bottom: 11px; width: min(199px, calc(100% - 74px)); }

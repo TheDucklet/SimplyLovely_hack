@@ -4,13 +4,21 @@ const reportView = (() => {
   const frame = panel.closest('.map-frame');
   const money = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 0});
   const distanceFormat = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 1});
-  const rubles = (value) => value == null ? '—' : `${money.format(Math.round(value))} ₽`;
+  const percentFormat = new Intl.NumberFormat('ru-RU', {minimumFractionDigits: 1, maximumFractionDigits: 1});
+  const ratioFormat = new Intl.NumberFormat('ru-RU', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const rubles = (value) => value == null ? '—' : `${money.format(Math.round(value)).replace(/\u00a0/g, ' ')} ₽`;
   const months = (value) => value == null ? 'Не окупается' : `${money.format(value)} мес.`;
+  const percent = (share) => `${percentFormat.format(share * 100)}%`;
   const risks = {low: 'Низкий риск', medium: 'Средний риск', high: 'Высокий риск'};
+  const verdicts = {low: 'У места хорошие перспективы по расчёту.',
+    medium: 'Проверьте расходы и спрос перед выбором места.', high: 'При текущих условиях открывать точку рискованно.'};
   const costNames = {rent: 'Аренда', payroll: 'Зарплаты', cogs: 'Себестоимость', taxes: 'Налоги', other: 'Прочие'};
   const tabs = [...document.querySelectorAll('[data-report-tab]')];
-  const forecastRows = [...document.querySelectorAll('[data-percentile]')];
   const panes = [...tabs.map((tab) => tab.dataset.reportTab), 'compare'];
+  const mainHorizon = 36;
+  const maxFactors = 3;
+  const defaultCompetitorCount = 5;
+  const rentPrefix = 'Ставка аренды района ';
   const sensitivityShift = 0.2;
   const comparisonRows = ['Выручка в месяц, p50', 'Расходы в месяц', 'Прибыль в месяц, p50', 'NPV, p50',
     'Окупаемость', 'Доля окупившихся за 36 мес.', 'Риск'];
@@ -74,25 +82,104 @@ const reportView = (() => {
       tab.setAttribute('aria-pressed', String(id === tab.dataset.reportTab));
     }
     byId('report-body').scrollTop = 0;
-    if (id === 'competition' && first) renderCompetitors(first);
+    if (id === 'place' && first) {
+      renderCompetitors(first);
+      displayRent(first);
+    }
+    if (id === 'season' && first) displaySeason(first);
   }
 
   async function renderCompetitors(record) {
     const data = record.detail;
-    const mapCell = data.origin === 'map';
+    const mapCell = data?.origin === 'map';
     set('competition-reference', 'Расстояния от центра ячейки, по прямой.');
-    set('competitor-count', money.format(mapCell ? data.nearby : data.competitors.length));
+    set('competitor-count', data ? money.format(mapCell ? data.nearby : data.competitors.length) : '');
     byId('competitor-list').replaceChildren();
+    const more = byId('more-competitors');
+    more.hidden = true;
+    more.open = false;
+    byId('more-competitor-list').replaceChildren();
+    if (!data) { set('competition-status', 'Список конкурентов недоступен.'); return; }
     set('competition-status', mapCell ? 'Загружаем список…' : '');
     try {
       const places = mapCell ? await nearbyCompetitors(record) : data.competitors;
       if (first !== record) return;
       set('competition-status', places.length ? '' : 'В данных модели нет конкурентов в радиусе 500 м.');
-      if (places.length) details('competitor-list', [...places].sort((a, b) => a.distance_m - b.distance_m)
-        .map(({name, distance_m}) => [name || 'Без названия', `${money.format(distance_m)} м`]));
+      if (!places.length) return;
+      const sorted = [...places].sort((a, b) => a.distance_m - b.distance_m)
+        .map(({name, distance_m}) => [name || 'Без названия', `${money.format(distance_m)} м`]);
+      const remaining = sorted.slice(defaultCompetitorCount);
+      details('competitor-list', sorted.slice(0, defaultCompetitorCount));
+      if (remaining.length) {
+        set('more-competitors-label', `Показать ещё ${money.format(remaining.length)}`);
+        details('more-competitor-list', remaining);
+        more.hidden = false;
+      }
     } catch {
       if (first === record) set('competition-status', 'Список недоступен. Откройте вкладку ещё раз.');
     }
+  }
+
+  function modelAssumption(record, pattern) {
+    for (const assumptions of [record.economics?.assumptions, record.detail?.assumptions]) {
+      const item = assumptions?.find(({name, value}) => pattern.test(name) && typeof value === 'number' && value > 0);
+      if (item) return item;
+    }
+    return null;
+  }
+
+  function modelArea(record) { return modelAssumption(record, /^Площадь помещения/u)?.value; }
+
+  function modelRent(record) {
+    return modelAssumption(record, /^Ставка аренды(?! пользователя)/u)?.value ?? record.defaultRent;
+  }
+
+  function displayPremises(record) {
+    byId('area').value = record.terms?.area ?? modelArea(record) ?? '';
+    byId('rent').value = record.terms?.rate ?? modelRent(record) ?? '';
+  }
+
+  async function displayRent(record) {
+    set('district-rent-status', 'Загружаем данные об аренде…');
+    byId('district-rent-list').replaceChildren();
+    byId('nearby-rent').hidden = true;
+    const snapshot = await reportRent.load(record.city);
+    if (first !== record) return;
+    const zone = record.economics?.demand.district ??
+      record.detail?.assumptions?.find(({name}) => name.startsWith(rentPrefix))?.name.slice(rentPrefix.length);
+    const district = snapshot?.districts[zone];
+    const point = record.point ?? record.detail?.location;
+    const offers = reportRent.closest(snapshot?.offers ?? [], point);
+    set('district-rent-status', district ? '' : 'Для выбранного участка нет отдельной выборки ставок района.');
+    if (district) {
+      const applied = modelRent(record);
+      const rateSample = [district.p10, district.p50, district.p90].map(rubles).join(' · ');
+      const items = [['Район', zone], ['Ставки P10 / P50 / P90 за м² в месяц', rateSample],
+        ['Тип локации', reportRent.types[district.type] ?? district.type],
+        ['Число объявлений', district.count == null ? 'Не указано' : money.format(district.count)],
+        ['Дата выборки', reportRent.displayDate(district.date)],
+        ['Выборка ставок', 'Циан', district.source]];
+      if (applied && applied !== district.p50) items.splice(2, 0, ['Ставка модели для участка', rubles(applied)]);
+      details('district-rent-list', items);
+      set('district-rent-status', district.note);
+    }
+    if (offers.length) {
+      const collected = [...new Set(offers.map(({date}) => date))].sort().map(reportRent.displayDate).join(', ');
+      set('nearby-rent-caption', `Снимок на 01.12, демонстрация. Объявления собраны ${collected}.`);
+      details('nearby-rent-list', offers.map(({address, area, rate, distance, url}) => [address,
+        `${distanceFormat.format(area)} м² · ${rubles(rate)}/м² в месяц · ${reportRent.distanceLabel(distance)}`, url]));
+      byId('nearby-rent').hidden = false;
+    }
+  }
+
+  async function displaySeason(record) {
+    const calculated = () => record.scenario ?? record.economics;
+    reportSeason.render(calculated(), record.norms, !record.seasonOpened);
+    record.seasonOpened = true;
+    if (!calculated() || record.norms !== undefined) return;
+    record.normsRequest ??= geostartApi.norms(record.city, record.niche);
+    record.norms = await record.normsRequest.catch(() => null);
+    if (first === record && activePane === 'season') reportSeason.render(calculated(), record.norms);
   }
 
   function economicsRequest(point, premises) {
@@ -100,7 +187,7 @@ const reportView = (() => {
     const start = new Date(now.getFullYear(), now.getMonth() + 1, 1);
     return {city: point.city, niche: point.niche,
       demand: {source: 'geostart', lat: point.lat, lon: point.lon}, premises,
-      horizon_months: 36, start_year: start.getFullYear(), start_month: start.getMonth() + 1};
+      horizon_months: mainHorizon, start_year: start.getFullYear(), start_month: start.getMonth() + 1};
   }
 
   async function fetchLive(point, premises = {}) {
@@ -139,21 +226,57 @@ const reportView = (() => {
 
   function paybackRows(horizons = []) {
     return horizons.map(({months: horizon, share_paid: share}) =>
-      [`Окупится за ${horizon} мес.`, `${Math.round(share * 100)}% сценариев`]);
+      [`Окупится за ${horizon} мес.`, `${percent(share)} сценариев`]);
+  }
+
+  function paybackLabel(economics, fallback) {
+    if (!economics) return months(fallback);
+    const horizon = economics.metrics.payback_horizons?.find(({months: length}) => length === mainHorizon);
+    const share = horizon?.share_paid ?? (1 - economics.metrics.probability_no_payback);
+    const duration = horizon?.payback_months_when_paid?.p50 ?? economics.metrics.payback_months_when_paid?.p50;
+    if (!Number.isFinite(share)) return months(fallback);
+    const paid = `Окупается в ${percent(share)} сценариев`;
+    return duration == null ? `${paid} за ${mainHorizon} мес.` : `${paid}, обычно за ${months(duration)}`;
   }
 
   function displayEconomics(record) {
     const economics = record.scenario ?? record.economics;
-    byId('live-economics').hidden = !economics;
+    byId('live-economics').hidden = byId('what-if-form').hidden = !economics;
     if (!economics) return;
     const {demand, metrics, credit, horizon_months: horizon, tax} = economics;
+    const rent = economics.assumptions?.find(({name}) => name.startsWith('Ставка аренды'))?.value;
     rows('economics-list', [
       ['Горизонт расчёта', `${horizon} мес.`], ['Выручка в месяц', rubles(demand.revenue_steady_month.p50)],
       ['Прибыль в месяц', rubles(metrics.profit_steady_month.p50)], ['Дисконтированный результат (NPV)', rubles(metrics.npv.p50)],
       ['Окупаемость', months(metrics.payback_months.p50)], ...paybackRows(metrics.payback_horizons),
+      ...(typeof rent === 'number' ? [['Ставка аренды за м² в месяц', rubles(rent)]] : []),
       ['Налоговый режим', tax.name],
-      ...(credit.amount > 0 ? [['Первый платёж по кредиту', rubles(credit.first_payment)]] : []),
+      ...(credit.amount > 0 ? [['Кредит', rubles(credit.amount)], ['Ставка кредита', percent(credit.rate_annual)],
+        ['Срок кредита', months(credit.term_months)], ['Первый платёж по кредиту', rubles(credit.first_payment)],
+        ['DSCR первого года', credit.dscr_first_year?.p50 == null ? '—' : ratioFormat.format(credit.dscr_first_year.p50)]] :
+        [['Кредит', 'Без кредита']]),
     ]);
+  }
+
+  function displayMoney(record) {
+    const result = getMetrics({...record, economics: record.scenario ?? record.economics});
+    rows('cost-list', Object.entries(costNames).map(([key, title]) => [title, rubles(result.costs?.[key])]));
+    set('total-cost', rubles(result.costs?.total));
+    set('cost-note', result.typical ? `Расходы типичного сценария · выручка ${rubles(result.typical.revenue)}, ` +
+      `прибыль ${rubles(result.typical.profit)}. В «Итоге» показаны медианы по всем сценариям.` : '');
+    byId('cost-note').hidden = !result.typical;
+    rows('finance-list', [['Прибыль в месяц', rubles(result.profit)],
+      ['Капитальные затраты', rubles(result.capex)], ['Окупаемость', months(result.payback)]]);
+    displayEconomics(record);
+  }
+
+  function assumptionValue(value, unit) {
+    if (typeof value !== 'number') return [value, unit].filter(Boolean).join(' ') || 'Источник';
+    if (unit === 'share' || unit === 'доля') return percent(value);
+    if (unit.startsWith('%')) return `${percentFormat.format(value)}${unit}`;
+    if (unit === 'rub' || unit.startsWith('₽')) return rubles(value) + (unit === 'rub' ? '' : unit.slice(1));
+    if (['множитель', 'коэффициент'].includes(unit)) return ratioFormat.format(value);
+    return [distanceFormat.format(value), unit].filter(Boolean).join(' ');
   }
 
   function display(record) {
@@ -167,58 +290,47 @@ const reportView = (() => {
     set('report-revenue', rubles(result.revenue));
     set('report-profit', rubles(result.profit));
     byId('report-profit').classList.toggle('loss', result.profit < 0);
-    set('report-payback', months(result.payback));
-    const forecast = data?.revenue_month ?? record.economics?.demand.revenue_steady_month;
+    set('report-payback', paybackLabel(record.economics, result.payback));
+    const forecast = record.economics?.demand.revenue_steady_month ?? data?.revenue_month;
     const risk = record.economics?.metrics.risk_level ?? data?.risk_level;
+    set('report-verdict', verdicts[risk] ?? 'Для оценки места пока мало данных.');
     byId('revenue-range').hidden = !forecast;
+    byId('forecast-note').hidden = !forecast;
     byId('report-risk').hidden = !risk;
     byId('limited-note').hidden = data?.origin !== 'map';
-    for (const tab of tabs) {
-      const type = tab.dataset.reportTab;
-      tab.disabled = type !== 'summary' && !(data || ((type === 'finance' || type === 'forecast') && record.economics));
-    }
+    byId('tab-finance').disabled = !(data || record.economics);
+    byId('tab-place').disabled = !(data || record.economics);
     const errors = [...new Set(record.errors ?? [])].join(' ');
     set('report-data-status', errors);
     byId('report-data-status').hidden = !errors;
-    byId('area').value = record.terms?.area ?? '';
-    byId('rent').value = record.terms?.rate ?? '';
+    record.defaultRent ??= modelRent(record);
+    record.defaultArea ??= modelArea(record);
+    displayPremises(record);
     set('finance-status', '');
     set('scenario-status', '');
     byId('check-change').value = '';
-    displayEconomics(record);
+    displayMoney(record);
+    byId('top-factors').hidden = true;
     if (!forecast) return;
     const {p10, p50, p90} = forecast;
     set('revenue-low', `От ${rubles(p10)}`);
     set('revenue-high', `До ${rubles(p90)}`);
     byId('revenue-range').style.setProperty('--median', `${p90 > p10 ? (p50 - p10) / (p90 - p10) * 100 : 50}%`);
-    for (const row of forecastRows) {
-      const value = forecast[row.dataset.percentile];
-      row.querySelector('strong').textContent = rubles(value);
-      row.style.setProperty('--forecast-width', `${p90 > 0 ? (value / p90) * 100 : 0}%`);
-    }
     byId('report-risk').dataset.level = risk ?? '';
     set('report-risk', risks[risk] ?? '');
-    rows('cost-list', Object.entries(costNames).map(([key, title]) => [title, rubles(result.costs[key])]));
-    set('total-cost', rubles(result.costs.total));
-    set('cost-note', result.typical ? `Расходы типичного сценария · выручка ${rubles(result.typical.revenue)}, ` +
-      `прибыль ${rubles(result.typical.profit)}. Сверху показаны медианы по всем сценариям.` : '');
-    byId('cost-note').hidden = !result.typical;
-    rows('finance-list', [['Прибыль в месяц', rubles(result.profit)],
-      ['Капитальные затраты', rubles(result.capex)], ['Окупаемость', months(result.payback)]]);
-    byId('area').placeholder = data?.assumptions.find((item) => item.name === 'Площадь помещения')?.value ?? 'По модели';
-    byId('rent').placeholder = data?.assumptions.find((item) => item.name === 'Ставка аренды района')?.value ?? 'По модели';
-    if (!data) return;
-    const mapCell = data.origin === 'map';
+    const mapCell = data?.origin === 'map';
     set('factor-heading', mapCell ? 'Показатели ячейки' : 'Что влияет на выручку');
-    details('factor-list', mapCell
+    const factors = mapCell
       ? data.signals.map(([name, value, unit]) => [name, `${money.format(value)}${unit ? ' ' + unit : ''}`])
-      : [...data.factors].sort((a, b) => Math.abs(b.effect_rub) - Math.abs(a.effect_rub))
-        .map((factor) => [`${factor.name} · ${distanceFormat.format(factor.value)} ${factor.unit}`, `${factor.effect_rub > 0 ? '+' : ''}${rubles(factor.effect_rub)}`]));
+      : [...(data?.factors ?? [])].sort((a, b) => Math.abs(b.effect_rub) - Math.abs(a.effect_rub))
+        .map((factor) => [`${factor.name} · ${distanceFormat.format(factor.value)} ${factor.unit}`, `${factor.effect_rub > 0 ? '+' : ''}${rubles(factor.effect_rub)}`]);
+    byId('top-factors').hidden = !factors.length;
+    details('top-factor-list', factors.slice(0, maxFactors));
+    details('factor-list', factors);
     details('assumption-list', mapCell ? [['Прогноз выручки и расходов', 'Модель ГеоСтарта'], ['Точка расчёта', 'Центр ячейки'],
       ['Конкуренты и адреса', 'OpenStreetMap', 'https://www.openstreetmap.org/copyright']]
-      : data.assumptions.map(({name, value, unit, source}) => [name,
-        [typeof value === 'number' ? distanceFormat.format(value) : value, {share: 'доля', rub: '₽'}[unit] ?? unit].filter(Boolean).join(' ') || 'Источник',
-        source]));
+      : (data?.assumptions ?? record.economics?.assumptions ?? [])
+        .map(({name, value, unit, source}) => [name, assumptionValue(value, unit), source]));
   }
 
   function updateComparison() {
@@ -251,6 +363,7 @@ const reportView = (() => {
     comparing = false;
     first = record;
     second = null;
+    byId('what-if').open = false;
     set('compare-action-label', 'Сравнить адреса');
     display(first);
     showPane('summary');
@@ -322,19 +435,21 @@ const reportView = (() => {
     if (!first?.detail && !first?.economics) return;
     const area = byId('area').valueAsNumber;
     const rate = byId('rent').valueAsNumber;
-    let terms = null;
-    if (!Number.isNaN(area) || !Number.isNaN(rate)) {
-      if (!(area > 0 && rate > 0)) { set('finance-status', 'Укажи площадь и ставку аренды.'); return; }
-      terms = {area, rate};
-    }
     const record = first;
+    const terms = area > 0 || rate > 0 ? {area: area > 0 ? area : undefined, rate: rate > 0 ? rate : undefined} : null;
     if (record.point) {
       const editId = ++editRevision;
       set('finance-status', 'Пересчитываем финансовую модель…');
-      const live = await fetchLive(record.point, terms ? {area_m2: area, rent_rub_m2_month: rate} : {});
+      const premises = {};
+      if (terms?.area != null && terms.area !== record.defaultArea) premises.area_m2 = terms.area;
+      if (terms?.rate != null && terms.rate !== record.defaultRent) premises.rent_rub_m2_month = terms.rate;
+      const live = await fetchLive(record.point, premises);
       if (first !== record || editId !== editRevision) return;
       if (!live.economics) { set('finance-status', live.errors.join(' ')); return; }
       Object.assign(record, live, {scenario: null});
+    } else if (terms && !(terms.area > 0 && terms.rate > 0)) {
+      set('finance-status', 'Укажите площадь и ставку аренды.');
+      return;
     }
     record.terms = terms;
     display(first);
@@ -344,16 +459,16 @@ const reportView = (() => {
   byId('what-if-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const record = first;
-    if (!record?.economics) return;
+    if (!record?.economics || !byId('finance-form').reportValidity()) return;
     const editId = ++editRevision;
     const change = byId('check-change').valueAsNumber;
     const base = record.economics.demand.revenue_steady_month;
     const revenue = Object.fromEntries(Object.entries(base).map(([key, value]) => [key, value * (1 + change / 100)]));
     const premises = {...record.request.premises};
-    for (const [field, label] of [['area_m2', 'Площадь помещения'], ['rent_rub_m2_month', 'Ставка аренды района']]) {
-      const value = record.detail?.assumptions.find((item) => item.name === label)?.value;
-      if (premises[field] == null && typeof value === 'number' && value > 0) premises[field] = value;
-    }
+    const area = byId('area').valueAsNumber;
+    const rent = byId('rent').valueAsNumber;
+    if (area > 0 || modelArea(record)) premises.area_m2 = area > 0 ? area : modelArea(record);
+    if (rent > 0 || modelRent(record)) premises.rent_rub_m2_month = rent > 0 ? rent : modelRent(record);
     set('scenario-status', 'Пересчитываем сценарий…');
     try {
       const scenarioRequest = {...record.request, premises,
@@ -365,7 +480,8 @@ const reportView = (() => {
       const scenarioLabel = 'Средний чек ' + (change > 0 ? '+' : '') + shift + '%, выручка ' +
         geostartPdf.money(currentRevenue) + ' вместо ' + geostartPdf.money(base.p50) + '.';
       Object.assign(record, {scenario, scenarioRequest, scenarioLabel});
-      displayEconomics(record);
+      displayMoney(record);
+      if (activePane === 'season') displaySeason(record);
       set('scenario-status', `Выручка изменилась с ${rubles(base.p50)} до ${rubles(record.scenario.demand.revenue_steady_month.p50)}.`);
     } catch (error) {
       if (first === record && editId === editRevision) set('scenario-status', error.message);
@@ -375,7 +491,8 @@ const reportView = (() => {
     if (!first?.economics) return;
     editRevision += 1;
     first.scenario = null;
-    displayEconomics(first);
+    displayPremises(first);
+    displayMoney(first);
     set('scenario-status', 'Восстановлен исходный расчёт.');
   });
   byId('compare-action').addEventListener('click', () => {

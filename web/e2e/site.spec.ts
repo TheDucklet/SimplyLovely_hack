@@ -37,10 +37,11 @@ test('Снимок открывает отчёты и скачивает общ�
 
   const firstAddress = await selectAddress(page, 'Красная площадь');
   await expect(page.locator('#report-title')).toHaveText(firstAddress);
-  for (const tab of ['forecast', 'finance', 'factors']) {
+  for (const tab of ['summary', 'finance', 'place', 'season']) {
     await page.locator(`#tab-${tab}`).click();
     await expect(page.locator(`#${tab}-pane`)).toBeVisible();
   }
+  await expect(page.locator('#season-status')).toContainText('доступен в живом расчёте');
 
   await page.getByRole('button', { name: 'Сравнить адреса' }).click();
   const secondAddress = await selectAddress(page, 'Тверская улица');
@@ -91,8 +92,13 @@ const liveReport = {
   risk_level: 'medium',
   payback_months_p50: 31.5,
   capex_rub_p50: 460000,
-  factors: [],
-  competitors: [],
+  factors: [
+    { code: 'workers', name: 'Рабочие места', value: 140, unit: 'мест', effect_rub: 40000 },
+    { code: 'residents', name: 'Жители', value: 265, unit: 'чел.', effect_rub: 20000 },
+    { code: 'cafes', name: 'Кофейни', value: 14, unit: 'шт.', effect_rub: -38000 },
+    { code: 'stops', name: 'Остановки', value: 2, unit: 'шт.', effect_rub: 50 },
+  ],
+  competitors: [{ name: 'Кофейня по соседству', distance_m: 82 }],
   assumptions: [],
 };
 
@@ -111,6 +117,14 @@ test('Живая карта показывает ячейки, карточку 
     source: 'osm',
   };
   const base = await fixture('economics');
+  base.demand.district = 'Тверской';
+  const rent = base.assumptions.find(({ name }: { name: string }) =>
+    name.startsWith('Ставка аренды'),
+  );
+  Object.assign(rent, { name: 'Ставка аренды района Тверской', value: 12355 });
+  base.credit.amount = 500000;
+  base.monthly[0].dscr = 0.9;
+  base.monthly[1].dscr = 1.4;
   const changed = await fixture('economics-plus-ten');
   const sensitivity = await fixture('sensitivity');
   const responses: Record<string, unknown> = {
@@ -135,6 +149,12 @@ test('Живая карта показывает ячейки, карточку 
     '/api/v1/competitors': [expectedCompetitor],
     '/api/v1/search': [address],
     '/api/v1/report': liveReport,
+    '/api/v2/norms/coffee': {
+      niche_norms: [
+        { code: 'seasonality', source: null },
+        { code: 'ramp_up_share', value: [0.35, 0.65, 0.95, 1] },
+      ],
+    },
     '/api/v2/sensitivity': sensitivity,
   };
   await page.route('**/basemap/style.json', (route) =>
@@ -156,6 +176,7 @@ test('Живая карта показывает ячейки, карточку 
   });
   const requests: {
     demand: { source: string; revenue_month?: { p50: number } };
+    premises: { rent_rub_m2_month?: number };
   }[] = [];
   await page.route('**/api/**', (route) => {
     const url = new URL(route.request().url());
@@ -205,15 +226,35 @@ test('Живая карта показывает ячейки, карточку 
 
   await selectAddress(page, address.address);
   await expect(page.locator('#report-title')).toHaveText(address.address);
+  await expect(page.locator('#report-payback')).toHaveText(
+    'Окупается в 24,0% сценариев, обычно за 26 мес.',
+  );
+  await expect(page.locator('#top-factor-list li')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Место', exact: true }).click();
+  await expect(page.locator('#district-rent-list')).toContainText('Тверской');
+  await expect(page.locator('#district-rent-list')).toContainText('Число объявлений27');
+  await expect(page.locator('#nearby-rent-list li')).toHaveCount(5);
+  await expect(page.locator('#competitor-list')).toContainText('Кофейня по соседству82 м');
+  await page.getByRole('button', { name: 'Сезонность', exact: true }).click();
+  await expect(page.locator('#season-status')).toHaveText('Сезонность не подтверждена источником.');
+  await expect(page.locator('#season-monthly svg path')).toHaveCount(3);
+  await expect(page.locator('#season-cash .season-lowest')).toBeVisible();
+  await expect(page.locator('#season-dscr')).toContainText('Порог 1,25');
+  const firstCurve = await page.locator('#season-monthly path.income').getAttribute('d');
+  await page.getByRole('button', { name: 'После выхода на план' }).click();
+  await expect(page.locator('#season-monthly path.income')).not.toHaveAttribute('d', firstCurve!);
   await page.locator('#tab-finance').click();
-  await expect(page.locator('#economics-list')).toContainText('Окупится за 36 мес.24% сценариев');
-  await expect(page.locator('#economics-list')).toContainText('Окупится за 60 мес.47% сценариев');
+  await expect(page.locator('#economics-list')).toContainText('Окупится за 36 мес.24,0% сценариев');
+  await expect(page.locator('#economics-list')).toContainText('Окупится за 60 мес.47,0% сценариев');
   await expect(page.locator('#cost-note')).toContainText('Расходы типичного сценария');
   await page.getByText('Что если', { exact: true }).click();
+  await expect(page.locator('#rent')).toHaveValue('12355');
+  await page.locator('#rent').fill('12000');
   await page.getByLabel('Изменение среднего чека, %').fill('10');
   await page.getByRole('button', { name: 'Рассчитать сценарий' }).click();
   await expect(page.locator('#scenario-status')).toContainText('Выручка изменилась');
   expect(requests.map(({ demand }) => demand.source)).toEqual(['geostart', 'revenue']);
+  expect(requests[1].premises.rent_rub_m2_month).toBe(12000);
   expect(requests[1].demand.revenue_month?.p50).toBeCloseTo(
     base.demand.revenue_steady_month.p50 * 1.1,
   );
@@ -227,6 +268,10 @@ test('Живая карта показывает ячейки, карточку 
   expect(exportRequest.demand.revenue_month.p50).toBeCloseTo(
     base.demand.revenue_steady_month.p50 * 1.1,
   );
+
+  await page.getByRole('button', { name: 'Вернуть исходный расчёт' }).click();
+  await expect(page.locator('#rent')).toHaveValue('12355');
+  await expect(page.locator('#scenario-status')).toContainText('Восстановлен исходный расчёт');
 
   await page.getByRole('button', { name: 'Сравнить адреса' }).click();
   await selectAddress(page, secondAddress.address);
